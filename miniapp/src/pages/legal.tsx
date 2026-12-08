@@ -36,8 +36,8 @@ export function PrivacyPage() {
       </h1>
       <Section title="1. Đơn vị vận hành">
         <p>
-          Mini App “{APP_NAME}” do <b>{OPERATOR}</b> vận hành, là công cụ nội bộ để nhân viên đặt cơm trưa và gửi voucher / xác nhận chuyển
-          khoản cho quán ăn.
+          Mini App “{APP_NAME}” do <b>{OPERATOR}</b> vận hành. Đây là công cụ cho một nhóm người dùng khép kín (thành viên được admin nhóm cấp mã)
+          đặt cơm trưa chung và gửi voucher / xác nhận chuyển khoản cho quán ăn. Người dùng không phải là nhân viên của {OPERATOR}.
         </p>
       </Section>
       <Section title="2. Thông tin chúng tôi thu thập">
@@ -83,12 +83,12 @@ export function PrivacyPage() {
       <Section title="7. Quyền của bạn">
         <p>
           Bạn có thể xem, sửa tên hiển thị trong mục “Tôi”, thu hồi quyền tên / ảnh Zalo trong phần cài đặt quyền của Zalo, và yêu cầu xoá tài
-          khoản cùng dữ liệu bằng cách liên hệ admin nhóm hoặc {CONTACT}.
+          khoản cùng dữ liệu bằng cách liên hệ admin nhóm của bạn hoặc {OPERATOR} qua {CONTACT}.
         </p>
       </Section>
       <Section title="8. Liên hệ">
         <p>
-          {OPERATOR} – {CONTACT}
+          Admin nhóm của bạn (trong mục Thành viên), hoặc {OPERATOR} qua {CONTACT}.
         </p>
       </Section>
     </LegalPage>
@@ -103,8 +103,8 @@ export function TermsPage() {
       </h1>
       <Section title="1. Phạm vi">
         <p>
-          “{APP_NAME}” là công cụ nội bộ của <b>{OPERATOR}</b>, dành cho nhân viên / thành viên được admin cấp mã nhóm. Người ngoài nhóm không
-          sử dụng được các chức năng đặt cơm.
+          “{APP_NAME}” do <b>{OPERATOR}</b> vận hành, dành riêng cho thành viên nhóm đặt cơm được admin nhóm cấp mã. Người ngoài nhóm không sử
+          dụng được các chức năng đặt cơm. Việc dùng ứng dụng không tạo ra quan hệ lao động hay hợp đồng nào giữa bạn và {OPERATOR}.
         </p>
       </Section>
       <Section title="2. Ứng dụng không xử lý thanh toán">
@@ -131,7 +131,7 @@ export function TermsPage() {
       </Section>
       <Section title="7. Liên hệ">
         <p>
-          {OPERATOR} – {CONTACT}
+          Admin nhóm của bạn (trong mục Thành viên), hoặc {OPERATOR} qua {CONTACT}.
         </p>
       </Section>
     </LegalPage>

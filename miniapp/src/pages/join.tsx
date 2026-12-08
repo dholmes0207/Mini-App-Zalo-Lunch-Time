@@ -38,7 +38,8 @@ export default function JoinPage() {
           <p className="text-4xl">🍱</p>
           <h1 className="text-xl font-bold">Vào nhóm đặt cơm</h1>
           <p className="text-sm text-gray-600">
-            {APP_NAME} là ứng dụng nội bộ của {OPERATOR} để đặt cơm trưa và gửi voucher cho quán. Nhập mã nhóm do admin cung cấp để bắt đầu.
+            {APP_NAME} là ứng dụng đặt cơm trưa và gửi voucher cho quán dành riêng cho thành viên nhóm, do {OPERATOR} vận hành. Nhập mã nhóm do
+            admin nhóm cung cấp để bắt đầu.
           </p>
         </div>
         <Card className="space-y-3">

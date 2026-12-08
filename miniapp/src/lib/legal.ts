@@ -4,6 +4,9 @@
  * Official Account used to verify the Mini App.
  */
 export const APP_NAME = "Lunch Time Team";
-export const OPERATOR = "[TÊN ĐƠN VỊ VẬN HÀNH]";
-export const CONTACT = "[EMAIL / SỐ ĐIỆN THOẠI LIÊN HỆ]";
+// Business behind the verified Official Account. Users are NOT its employees: it only operates the app
+// for a lunch group. Replace with the full legal company name ("WeLoyalty (Công ty …)") once known.
+export const OPERATOR = "WeLoyalty";
+/** How to reach the operator (no email / phone: through the OA on Zalo, or the group's admin). */
+export const CONTACT = `Official Account “${OPERATOR}” trên Zalo`;
 export const POLICY_UPDATED = "08/12/2026";
