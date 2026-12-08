@@ -1,0 +1,192 @@
+export type Role = "user" | "admin";
+
+export type Me = {
+  id: number;
+  name: string;
+  zaloName: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  role: Role;
+  status: "active" | "blocked";
+  createdAt: string;
+  /** May use AI (OpenAI) image reading right now – admins, or members an admin allowed. */
+  aiOcr: boolean;
+  /** Allowed explicitly by an admin (Members toggle). */
+  aiOcrGranted: boolean;
+};
+
+export type MenuItem = {
+  id: number;
+  restaurantId: number;
+  name: string;
+  price: number;
+  description: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  /** Signed link to the dish photo (relative, use fileUrl()). */
+  imageUrl: string | null;
+};
+
+export type Restaurant = {
+  id: number;
+  name: string;
+  voucherName: string | null;
+  contact: string | null;
+  note: string | null;
+  isActive: boolean;
+  /** QR to scan for applying a voucher at this restaurant / bank-transfer QR (relative links, use fileUrl()). */
+  voucherQrUrl: string | null;
+  payQrUrl: string | null;
+  menu: MenuItem[];
+};
+
+export type RoundStatus = "scheduled" | "open" | "late" | "locked" | "finalized";
+
+export type RoundTimes = {
+  openTime: string;
+  softCloseTime: string;
+  hardCloseTime: string;
+  remindFromTime: string;
+  voucherDeadlineTime: string;
+};
+
+export type Round = {
+  id: number;
+  date: string;
+  status: RoundStatus;
+  openAt: string;
+  softCloseAt: string;
+  hardCloseAt: string;
+  remindFromAt: string;
+  voucherDeadlineAt: string;
+  finalizedAt: string | null;
+  times: RoundTimes;
+  restaurantIds: number[];
+  sentRestaurantIds: number[];
+};
+
+export type OrderItem = { id: number; menuItemId: number | null; name: string; price: number; quantity: number; note: string | null };
+
+export type PaymentFlag = "restaurant_unverified" | "date_mismatch" | "date_unverified";
+export type PayStatus = "none" | "short" | "exact" | "over";
+
+export type Payment = {
+  id: number;
+  orderId: number;
+  submittedBy: number;
+  submittedByName: string;
+  type: "voucher" | "transfer";
+  voucherCode: string | null;
+  denomination: number | null;
+  usesCount: number | null;
+  amount: number;
+  ocrRestaurantName: string | null;
+  ocrUsedAt: string | null;
+  flags: PaymentFlag[];
+  isLate: boolean;
+  hasImage: boolean;
+  imageUrl: string | null;
+  createdAt: string;
+};
+
+export type PaymentState = {
+  total: number;
+  paid: number;
+  diff: number;
+  status: PayStatus;
+  flags: PaymentFlag[];
+  payments: Payment[];
+  /** Admin closed vouchers for this order's restaurant (no more sending / deleting). */
+  closedAt: string | null;
+};
+
+export type Order = {
+  id: number;
+  roundId: number;
+  userId: number;
+  restaurantId: number;
+  restaurantName: string;
+  totalAmount: number;
+  note: string | null;
+  isLate: boolean;
+  status: "active" | "cancelled";
+  createdAt: string;
+  updatedAt: string;
+  items: OrderItem[];
+  payment?: PaymentState;
+};
+
+export type Today = {
+  date: string;
+  serverTime: string;
+  round: Round | null;
+  restaurants: Restaurant[];
+  myOrders: Order[];
+};
+
+export type RestaurantSummary = {
+  restaurantId: number;
+  restaurantName: string;
+  contact: string | null;
+  sent: boolean;
+  dishes: { name: string; quantity: number }[];
+  totalPortions: number;
+  totalAmount: number;
+  orders: (Order & { userName: string })[];
+  text: string;
+};
+
+export type Summary = {
+  round: Round;
+  restaurants: RestaurantSummary[];
+  totalOrders: number;
+  totalAmount: number;
+};
+
+export type PayableOrder = {
+  orderId: number;
+  userId: number;
+  userName: string;
+  restaurantId: number;
+  restaurantName: string;
+  total: number;
+  paid: number;
+  diff: number;
+  status: PayStatus;
+  closed: boolean;
+};
+
+export type OrderPayments = {
+  round: Round;
+  order: Order & { payment: PaymentState };
+  ownerName: string;
+  isMine: boolean;
+  restaurantQr: { voucherQrUrl: string | null; payQrUrl: string | null };
+};
+
+/** Box in thousandths of the image width / height. */
+export type PhotoBox = { x: number; y: number; w: number; h: number };
+export type MenuDish = { name: string; price: number | null; description: string | null; photo: PhotoBox | null };
+
+export type VoucherOverview = {
+  roundId: number;
+  date: string;
+  status: RoundStatus;
+  counts: { orders: number; none: number; short: number; done: number; flagged: number };
+  remindText: string;
+  restaurants: {
+    restaurantId: number;
+    restaurantName: string;
+    closedAt: string | null;
+    orderCount: number;
+    orderTotal: number;
+    count50: number;
+    count10: number;
+    voucherTotal: number;
+    transferTotal: number;
+    imageCount: number;
+    notDone: number;
+    text: string;
+    orders: (PaymentState & { orderId: number; userId: number; userName: string; restaurantId: number })[];
+  }[];
+};

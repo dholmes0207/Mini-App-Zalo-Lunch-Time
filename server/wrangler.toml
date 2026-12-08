@@ -1,0 +1,28 @@
+# Cloudflare Workers deployment – see docs/deploy-cloudflare.md
+name = "lunch-time"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# One SQLite-backed Durable Object holds all data (free plan supports SQLite Durable Objects).
+[[durable_objects.bindings]]
+name = "LUNCH"
+class_name = "LunchDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LunchDO"]
+
+[vars]
+# Comma-separated Zalo user IDs that are always admin (optional).
+ADMIN_ZALO_IDS = ""
+# AI OCR (only active once the secret OPENAI_API_KEY is set: npx wrangler secret put OPENAI_API_KEY)
+OPENAI_MODEL = "gpt-5.4-mini"
+# Lower = faster. Dropped automatically if the model does not support it.
+OPENAI_REASONING_EFFORT = "low"
+# Cost guard: max AI reads per person per day, and for the whole team per day.
+OCR_PER_USER_DAILY = "30"
+OCR_GLOBAL_DAILY = "500"
+
+[observability]
+enabled = true

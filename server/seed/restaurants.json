@@ -1,0 +1,272 @@
+{
+  "exportedAt": "2026-12-03T17:35:34.380Z",
+  "restaurants": [
+    {
+      "name": "Lục Hoa Ký",
+      "voucherName": "Lục Hoa Ký",
+      "contact": null,
+      "note": null,
+      "isActive": true,
+      "menu": [
+        {
+          "name": "Cơm Niêu Thịt Xá Xíu Lạp Xưởng",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm Niêu Gà Sốt Nấm",
+          "price": 69000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm Tam Vị (Đùi Gà, Xá Xíu, Lạp Xưởng)",
+          "price": 100000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm Gà Xối Mỡ / Cơm Gà Nướng",
+          "price": 79000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Mỳ Hoành Thánh Xá Xíu Nước",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Mỳ Hoành Thánh Xá Xíu Trộn",
+          "price": 69000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Mỳ Hoành Thánh Xá Xíu Tôm",
+          "price": 79000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Sủi Cảo Nước",
+          "price": 69000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bánh Canh Tôm Chả Cua",
+          "price": 65000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bánh Canh Hải Sản",
+          "price": 79000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bánh Bao Xá Xíu / Kim Sa",
+          "price": 19000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Combo ngon miệng (Bánh Canh, Bánh Kim Sa (Xá Xíu), Nước)",
+          "price": 99000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Com Bo Ứng Dụng (Mỳ Hoành Thánh, Bánh Xá Xíu(Kim Sa), Nước)",
+          "price": 89000,
+          "description": null,
+          "isActive": true
+        }
+      ]
+    },
+    {
+      "name": "Won Won",
+      "voucherName": "Won Won",
+      "contact": null,
+      "note": null,
+      "isActive": true,
+      "menu": [
+        {
+          "name": "Mỳ Tương Đen",
+          "price": 59000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Mỳ Cay Bò",
+          "price": 49000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Miến Trộn Thịt Bò",
+          "price": 55000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Kim Bắp Xúc Xích",
+          "price": 35000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Kimbap Gà Chiên",
+          "price": 39000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Kimbap Bò Xào",
+          "price": 45000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Kimbap Heo Chiên",
+          "price": 45000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm Trộn gà mắm tỏi",
+          "price": 55000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm trộn gà chiên",
+          "price": 55000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm Trộn Heo Chiên",
+          "price": 55000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Cơm Trộn Thịt Bò",
+          "price": 49000,
+          "description": null,
+          "isActive": true
+        }
+      ]
+    },
+    {
+      "name": "Là Cuốn",
+      "voucherName": "Là Cuốn",
+      "contact": null,
+      "note": null,
+      "isActive": true,
+      "menu": [
+        {
+          "name": "Bún Măng Mọc",
+          "price": 50000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Măng Ngan",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Măng Ngan Mọc",
+          "price": 70000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Ốc",
+          "price": 50000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Ốc",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Ốc",
+          "price": 70000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bánh Tráng Cuốn Thịt Quay",
+          "price": 100000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bánh Tôm Hồ Tây",
+          "price": 50000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Nem Lụi",
+          "price": 90000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Mắm Thịt Quay",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bánh Bột Lọc Huế",
+          "price": 50000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Chả",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Chả",
+          "price": 70000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Nem Nướng Nha Trang",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Trộn Nem Nướng",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        },
+        {
+          "name": "Bún Trộn Thịt Nướng",
+          "price": 60000,
+          "description": null,
+          "isActive": true
+        }
+      ]
+    }
+  ]
+}

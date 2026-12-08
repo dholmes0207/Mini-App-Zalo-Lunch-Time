@@ -1,0 +1,21 @@
+# dependencies & builds
+node_modules/
+server/dist/
+miniapp/www/
+
+# secrets & local env (never commit)
+.env
+.env.development
+.env.production
+.dev.vars
+
+# local data / tool state
+server/data/
+.wrangler/
+*.traineddata
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+*.log

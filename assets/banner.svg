@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8A3D"/>
+      <stop offset="1" stop-color="#EE5226"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+
+  <!-- soft decorative circles -->
+  <circle cx="1460" cy="560" r="400" fill="#FFFFFF" opacity="0.10"/>
+  <circle cx="1460" cy="560" r="300" fill="#FFFFFF" opacity="0.08"/>
+  <circle cx="120" cy="980" r="180" fill="#FFFFFF" opacity="0.06"/>
+
+  <!-- text block -->
+  <g font-family="Inter" fill="#FFFFFF">
+    <text x="180" y="440" font-size="128" font-weight="800">Lunch Time</text>
+    <text x="180" y="580" font-size="128" font-weight="800">Team</text>
+    <text x="184" y="680" font-size="46" font-weight="500" opacity="0.95">Đặt cơm trưa nhanh gọn</text>
+    <text x="184" y="746" font-size="46" font-weight="500" opacity="0.95">Gom đơn và voucher tự động</text>
+  </g>
+
+  <!-- bowl illustration (icon artwork scaled) -->
+  <g transform="translate(1100 200) scale(1.4)">
+    <g fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" opacity="0.9">
+      <path d="M196 150 c-18 -22 18 -38 0 -62"/>
+      <path d="M256 140 c-18 -22 18 -38 0 -62"/>
+      <path d="M316 150 c-18 -22 18 -38 0 -62"/>
+    </g>
+    <g stroke="#7A3410" stroke-width="14" stroke-linecap="round">
+      <line x1="300" y1="236" x2="420" y2="120"/>
+      <line x1="322" y1="244" x2="436" y2="140"/>
+    </g>
+    <path d="M120 262 C140 200 372 200 392 262 Z" fill="#FFFFFF"/>
+    <g fill="#FFE3D1">
+      <ellipse cx="200" cy="238" rx="10" ry="6"/>
+      <ellipse cx="250" cy="226" rx="10" ry="6"/>
+      <ellipse cx="305" cy="240" rx="10" ry="6"/>
+    </g>
+    <path d="M96 262 H416 C416 352 346 404 256 404 C166 404 96 352 96 262 Z" fill="#FFFFFF"/>
+    <rect x="200" y="400" width="112" height="24" rx="12" fill="#FFFFFF"/>
+    <path d="M120 300 H392" stroke="#F0582A" stroke-width="14" stroke-linecap="round"/>
+  </g>
+</svg>

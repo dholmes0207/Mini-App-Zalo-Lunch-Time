@@ -1,0 +1,574 @@
+import { zipSync } from "fflate";
+import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
+import { z } from "zod";
+import type { VerifyToken } from "./auth.js";
+import { hmacHex, safeEqual } from "./crypto.js";
+import { ICON_PNG_BASE64 } from "./icon.js";
+import type { DB } from "./db-types.js";
+import { badRequest, forbidden, HttpError, notFound } from "./errors.js";
+import { importMenus, menuFileSchema } from "./menu-io.js";
+import * as images from "./images.js";
+import * as ocr from "./ocr.js";
+import * as pay from "./payments.js";
+import * as svc from "./service.js";
+import { vnDate } from "./time.js";
+
+export type AppDeps = {
+  db: DB;
+  verifyToken: VerifyToken;
+  now?: () => Date;
+  /** Accept `X-Dev-User: <zaloId>` instead of a real token. Local testing only. */
+  devAuth?: boolean;
+  adminZaloIds?: string[];
+  /** Secret used to sign image / ZIP download links (img tags cannot send auth headers). */
+  signingSecret: string;
+  /** Server-side OCR via OpenAI; omitted = disabled (clients use on-device OCR). */
+  ocr?: ocr.OcrConfig;
+};
+
+type Env = { Variables: { user: svc.UserRow } };
+
+const hhmm = z.string().regex(/^\d{2}:\d{2}$/);
+const timesSchema = z
+  .object({
+    openTime: hhmm,
+    softCloseTime: hhmm,
+    hardCloseTime: hhmm,
+    remindFromTime: hhmm,
+    voucherDeadlineTime: hhmm,
+  })
+  .partial();
+const orderSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        menuItemId: z.number().int(),
+        quantity: z.number().int(),
+        note: z.string().max(200).nullish(),
+      }),
+    )
+    .max(30),
+  note: z.string().max(300).nullish(),
+});
+const restaurantSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  voucherName: z.string().trim().max(200).nullish(),
+  contact: z.string().trim().max(200).nullish(),
+  note: z.string().trim().max(500).nullish(),
+  isActive: z.boolean().optional(),
+});
+const menuSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  price: z.number().int().min(0).max(10_000_000),
+  description: z.string().trim().max(300).nullish(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+async function body<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.infer<T>> {
+  const json = await c.req.json().catch(() => {
+    throw new HttpError(400, "bad_json", "Dữ liệu gửi lên không hợp lệ");
+  });
+  const r = schema.safeParse(json);
+  if (!r.success) {
+    const first = r.error.issues[0];
+    throw new HttpError(400, "validation", `Dữ liệu không hợp lệ: ${first.path.join(".")} ${first.message}`);
+  }
+  return r.data;
+}
+
+const idParam = (c: Context, name: string) => {
+  const n = Number(c.req.param(name));
+  if (!Number.isInteger(n) || n <= 0) throw notFound();
+  return n;
+};
+
+export function createApp(deps: AppDeps) {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+  const app = new Hono<Env>();
+
+  app.use("*", cors({ origin: "*", allowHeaders: ["Authorization", "Content-Type", "X-Zalo-User-Id", "X-Dev-User", "X-Dev-Name"] }));
+
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
+    console.error(err);
+    return c.json({ error: { code: "internal", message: "Lỗi hệ thống, vui lòng thử lại" } }, 500);
+  });
+
+  // Last auth failure reason (Zalo's error text only – no token/secret) to diagnose deployments.
+  let lastAuthError: { at: string; reason: string } | null = null;
+  // Last OpenAI OCR failure (error text only, never the key).
+  let lastOcrError: { at: string; reason: string } | null = null;
+  app.get("/api/health", (c) =>
+    c.json({
+      ok: true,
+      build: "2026-12-08-ai-access",
+      time: now().toISOString(),
+      lastAuthError,
+      ocr: deps.ocr
+        ? {
+            enabled: true,
+            model: deps.ocr.model,
+            usedToday: ocr.usageToday(db, vnDate(now())),
+            globalDaily: deps.ocr.globalDaily,
+            tokens: ocr.tokenStats(db, vnDate(now())),
+            lastError: lastOcrError,
+          }
+        : { enabled: false },
+    }),
+  );
+
+  // Public app icon (thumbnail for "share app" cards in Zalo chats).
+  const iconBytes = Uint8Array.from(atob(ICON_PNG_BASE64), (ch) => ch.charCodeAt(0));
+  app.get("/static/icon.png", (c) =>
+    c.body(iconBytes as unknown as ArrayBuffer, 200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" }),
+  );
+
+  // ---- signed file links (no auth header possible for <img> / downloads) ----
+  const LINK_TTL = 2 * 3600;
+  const signLink = async (path: string) => {
+    const exp = Math.floor(now().getTime() / 1000) + LINK_TTL;
+    return `${path}?exp=${exp}&sig=${await hmacHex(deps.signingSecret, `${path}:${exp}`)}`;
+  };
+  const checkLink = async (c: Context) => {
+    const exp = Number(c.req.query("exp"));
+    const sig = c.req.query("sig") ?? "";
+    if (!exp || exp < now().getTime() / 1000) throw new HttpError(403, "link_expired", "Link đã hết hạn, hãy mở lại từ app");
+    if (!safeEqual(sig, await hmacHex(deps.signingSecret, `${c.req.path}:${exp}`))) throw forbidden("Link không hợp lệ");
+  };
+  const withImages = async (payments: pay.PaymentDto[]) =>
+    Promise.all(payments.map(async (p) => ({ ...p, imageUrl: p.hasImage ? await signLink(`/files/payments/${p.id}`) : null })));
+  const withPaymentState = async <T extends { id: number; totalAmount: number }>(o: T) => {
+    const st = pay.orderPaymentState(db, o);
+    return { ...o, payment: { ...st, payments: await withImages(st.payments) } };
+  };
+
+  // Menu images (restaurant QR codes, dish photos): link signed with the image version instead of an
+  // expiry, so the URL stays stable (cacheable) until the image changes.
+  const imgLink = async (path: string, ver: string) => `${path}?v=${encodeURIComponent(ver)}&sig=${await hmacHex(deps.signingSecret, `img:${path}:${ver}`)}`;
+  const checkImgLink = async (c: Context) => {
+    const v = c.req.query("v") ?? "";
+    if (!v || !safeEqual(c.req.query("sig") ?? "", await hmacHex(deps.signingSecret, `img:${c.req.path}:${v}`))) throw forbidden("Link không hợp lệ");
+  };
+  type MenuDto = svc.Restaurant["menu"][number];
+  const withDishUrl = async (m: MenuDto) => ({ ...m, imageUrl: m.imageAt ? await imgLink(`/files/menu-items/${m.id}`, m.imageAt) : null });
+  const withRestaurantUrls = async (r: svc.Restaurant) => ({
+    ...r,
+    voucherQrUrl: r.voucherQrAt ? await imgLink(`/files/restaurants/${r.id}/voucher_qr`, r.voucherQrAt) : null,
+    payQrUrl: r.payQrAt ? await imgLink(`/files/restaurants/${r.id}/pay_qr`, r.payQrAt) : null,
+    menu: await Promise.all(r.menu.map(withDishUrl)),
+  });
+  const restaurantsWithUrls = (list: svc.Restaurant[]) => Promise.all(list.map(withRestaurantUrls));
+
+  const serveImage = (c: Context, img: images.StoredImage | null) => {
+    if (!img) throw notFound("Ảnh không tồn tại");
+    return c.body(img.bytes as unknown as ArrayBuffer, 200, { "Content-Type": img.mime, "Cache-Control": "public, max-age=604800, immutable" });
+  };
+  app.get("/files/restaurants/:id/:kind", async (c) => {
+    await checkImgLink(c);
+    return serveImage(c, images.getRestaurantImage(db, idParam(c, "id"), c.req.param("kind")));
+  });
+  app.get("/files/menu-items/:id", async (c) => {
+    await checkImgLink(c);
+    return serveImage(c, images.getMenuItemImage(db, idParam(c, "id")));
+  });
+
+  app.get("/files/payments/:id", async (c) => {
+    await checkLink(c);
+    const img = pay.getPaymentImage(db, idParam(c, "id"));
+    if (!img) throw notFound("Ảnh đã bị xoá (quá 3 ngày) hoặc không tồn tại");
+    return c.body(img.bytes as unknown as ArrayBuffer, 200, { "Content-Type": img.mime, "Cache-Control": "private, max-age=3600" });
+  });
+  app.get("/files/zip/:roundId/:restaurantId", async (c) => {
+    await checkLink(c);
+    const { filename, files } = pay.zipEntries(db, idParam(c, "roundId"), idParam(c, "restaurantId"), now());
+    const zip = zipSync(files, { level: 0 });
+    return c.body(zip as unknown as ArrayBuffer, 200, {
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+    });
+  });
+
+  // ---- housekeeping: drop voucher images older than 3 days (at most once an hour) ----
+  let lastCleanup = 0;
+  app.use("/api/*", async (_c, next) => {
+    const t = now().getTime();
+    if (t - lastCleanup > 3600e3) {
+      lastCleanup = t;
+      try {
+        pay.cleanupImages(db, now());
+      } catch (e) {
+        console.error("cleanup failed", e);
+      }
+    }
+    await next();
+  });
+
+  // ---- auth ----
+  const tokenOwner = new Map<string, string>(); // access token -> claimed Zalo ID (geo-restricted mode)
+  app.use("/api/*", async (c, next) => {
+    let zaloId: string | undefined;
+    const devUser = c.req.header("X-Dev-User");
+    if (deps.devAuth && devUser) {
+      zaloId = `dev:${devUser}`;
+    } else {
+      const auth = c.req.header("Authorization") ?? "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+      if (!token) throw new HttpError(401, "unauthenticated", "Chưa đăng nhập");
+      let verified: Awaited<ReturnType<VerifyToken>>;
+      try {
+        verified = await deps.verifyToken(token);
+      } catch (e) {
+        // Visible in `wrangler tail` / server logs. Never log the token itself.
+        console.error("auth: Zalo token verification failed:", (e as Error).message);
+        lastAuthError = { at: now().toISOString(), reason: (e as Error).message.slice(0, 300) };
+        throw new HttpError(401, "invalid_token", "Phiên đăng nhập Zalo không hợp lệ, hãy mở lại app");
+      }
+      if (verified.zaloId) {
+        zaloId = verified.zaloId;
+      } else {
+        // Token is genuine but Zalo hides the ID from non-Vietnam IPs (Cloudflare):
+        // use the ID the Mini App read via zmp-sdk getUserID(), pinned to this token.
+        const claimed = c.req.header("X-Zalo-User-Id")?.trim() ?? "";
+        if (!/^\d{5,30}$/.test(claimed)) throw new HttpError(401, "missing_user_id", "Thiếu thông tin tài khoản Zalo, hãy mở lại app");
+        const bound = tokenOwner.get(token);
+        if (bound && bound !== claimed) throw new HttpError(401, "invalid_token", "Phiên đăng nhập Zalo không hợp lệ, hãy mở lại app");
+        if (!bound) {
+          tokenOwner.set(token, claimed);
+          if (tokenOwner.size > 2000) tokenOwner.delete(tokenOwner.keys().next().value!);
+        }
+        zaloId = claimed;
+      }
+    }
+    const user = svc.upsertUser(db, zaloId, now(), {
+      adminZaloIds: deps.adminZaloIds,
+      name: deps.devAuth ? c.req.header("X-Dev-Name") : undefined,
+    });
+    if (user.status === "blocked") throw forbidden("Tài khoản của bạn đã bị khoá");
+    c.set("user", user);
+    await next();
+  });
+
+  const requireAdmin = async (c: Context<Env>, next: () => Promise<void>) => {
+    if (c.get("user").role !== "admin") throw forbidden();
+    await next();
+  };
+
+  // ---- me ----
+  // aiOcr is only true when the server actually has AI reading enabled, so the app doesn't ask in vain.
+  const meDto = (u: svc.UserRow) => {
+    const p = svc.publicUser(db, u);
+    return { ...p, aiOcr: p.aiOcr && !!deps.ocr };
+  };
+  app.get("/api/me", (c) => c.json(meDto(c.get("user"))));
+  app.put("/api/me/profile", async (c) => {
+    const p = await body(
+      c,
+      z.object({
+        zaloName: z.string().max(100).nullish(),
+        avatarUrl: z.string().url().max(1000).nullish(),
+        displayName: z.string().max(50).nullish(),
+      }),
+    );
+    return c.json(meDto(svc.updateProfile(db, c.get("user").id, p)));
+  });
+
+  // ---- today (user view) ----
+  app.get("/api/today", async (c) => {
+    const t = now();
+    const requested = c.req.query("date");
+    // Today's round; otherwise any round currently taking orders (e.g. tomorrow's round opened early).
+    const round = requested
+      ? svc.getRoundByDate(db, requested)
+      : (svc.getRoundByDate(db, vnDate(t)) ?? svc.getOpenRound(db, t));
+    const date = round?.date ?? requested ?? vnDate(t);
+    if (!round) return c.json({ date, serverTime: t.toISOString(), round: null, restaurants: [], myOrders: [] });
+    const dto = svc.roundDto(db, round, t);
+    return c.json({
+      date,
+      serverTime: t.toISOString(),
+      round: dto,
+      restaurants: await restaurantsWithUrls(svc.listRestaurants(db, { ids: dto.restaurantIds, activeOnly: true })),
+      myOrders: await Promise.all(svc.listUserOrders(db, round.id, c.get("user").id).map(withPaymentState)),
+    });
+  });
+
+  app.put("/api/rounds/:roundId/orders/:restaurantId", async (c) => {
+    const input = await body(c, orderSchema);
+    const user = c.get("user");
+    const order = svc.upsertOrder(
+      db,
+      { roundId: idParam(c, "roundId"), restaurantId: idParam(c, "restaurantId"), userId: user.id, input, actor: user },
+      now(),
+    );
+    return c.json(order);
+  });
+
+  app.delete("/api/orders/:orderId", (c) => {
+    svc.cancelOrder(db, { orderId: idParam(c, "orderId"), actor: c.get("user") }, now());
+    return c.json({ ok: true });
+  });
+
+  // ---- vouchers (phase 1b) ----
+  app.get("/api/orders/:orderId/payments", async (c) => {
+    const orderId = idParam(c, "orderId");
+    const row = db
+      .prepare(
+        `SELECT o.*, u.display_name, u.zalo_name FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=? AND o.status='active'`,
+      )
+      .get(orderId) as { round_id: number; user_id: number; display_name: string | null; zalo_name: string | null } | undefined;
+    if (!row) throw notFound("Không tìm thấy đơn");
+    const round = svc.getRound(db, row.round_id);
+    const order = svc.listUserOrders(db, row.round_id, row.user_id).find((o) => o.id === orderId)!;
+    const restaurant = svc.listRestaurants(db, { ids: [order.restaurantId] })[0];
+    const r = restaurant ? await withRestaurantUrls(restaurant) : null;
+    return c.json({
+      round: svc.roundDto(db, round, now()),
+      order: await withPaymentState(order),
+      restaurantQr: { voucherQrUrl: r?.voucherQrUrl ?? null, payQrUrl: r?.payQrUrl ?? null },
+      ownerName: svc.userName({ ...row, id: row.user_id }),
+      isMine: row.user_id === c.get("user").id,
+    });
+  });
+
+  app.get("/api/rounds/:roundId/payable-orders", (c) => {
+    const rid = c.req.query("restaurantId");
+    return c.json(pay.payableOrders(db, idParam(c, "roundId"), rid ? Number(rid) : undefined));
+  });
+
+  app.post("/api/orders/:orderId/payments", async (c) => {
+    const form = await c.req.parseBody();
+    const image = form["image"];
+    if (!(image instanceof File)) throw badRequest("no_image", "Thiếu ảnh");
+    const str = (k: string) => (typeof form[k] === "string" && form[k] !== "" ? (form[k] as string) : null);
+    const num = (k: string) => (str(k) === null ? null : Number(str(k)));
+    const type = str("type");
+    if (type !== "voucher" && type !== "transfer") throw badRequest("bad_type", "Loại ảnh không hợp lệ");
+    const created = pay.submitPayment(
+      db,
+      {
+        orderId: idParam(c, "orderId"),
+        actor: c.get("user"),
+        input: {
+          type,
+          voucherCode: str("voucherCode"),
+          denomination: num("denomination"),
+          usesCount: num("usesCount"),
+          amount: num("amount"),
+          ocrRestaurantName: str("ocrRestaurantName"),
+          ocrUsedAt: str("ocrUsedAt"),
+          ocrRawText: str("ocrRawText"),
+        },
+        image: { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) },
+      },
+      now(),
+    );
+    return c.json((await withImages([created]))[0], 201);
+  });
+
+  // Read a voucher / transfer screenshot with the OpenAI model (falls back to on-device OCR on any error).
+  const aiRead = async (c: Context<Env>, kind: ocr.OcrKind, image: unknown) => {
+    if (!deps.ocr) throw new HttpError(503, "ocr_disabled", "Đọc ảnh bằng AI chưa được bật");
+    if (!svc.hasAiAccess(db, c.get("user"))) throw forbidden("Bạn chưa được admin cho phép đọc ảnh bằng AI");
+    if (!(image instanceof File)) throw badRequest("no_image", "Thiếu ảnh");
+    if (!/^image\/(jpeg|png|webp)$/.test(image.type)) throw badRequest("bad_image", "Ảnh phải là JPG, PNG hoặc WEBP");
+    if (image.size > pay.MAX_IMAGE_BYTES) throw badRequest("image_too_big", "Ảnh quá lớn (tối đa 3MB)");
+    ocr.takeQuota(db, deps.ocr, vnDate(now()), c.get("user").id);
+    const t0 = Date.now();
+    try {
+      const fields = await ocr.runOcr(deps.ocr, kind, { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) }, (u) =>
+        ocr.addTokens(db, vnDate(now()), u),
+      );
+      return c.json({ kind, fields, ms: Date.now() - t0 });
+    } catch (e) {
+      ocr.refundQuota(db, vnDate(now()), c.get("user").id);
+      lastOcrError = { at: now().toISOString(), reason: String((e as Error).message ?? e).slice(0, 300) };
+      console.error("ocr:", lastOcrError.reason);
+      throw new HttpError(503, "ocr_failed", "Không đọc được ảnh bằng AI");
+    }
+  };
+  app.post("/api/ocr", async (c) => {
+    const form = await c.req.parseBody();
+    const kind = form["kind"];
+    if (kind !== "voucher" && kind !== "transfer") throw badRequest("bad_kind", "Loại ảnh không hợp lệ");
+    return aiRead(c, kind, form["image"]);
+  });
+
+  app.delete("/api/payments/:id", (c) => {
+    pay.deletePayment(db, { paymentId: idParam(c, "id"), actor: c.get("user") }, now());
+    return c.json({ ok: true });
+  });
+
+  // ---- admin ----
+  app.use("/api/admin/*", requireAdmin);
+
+  app.get("/api/admin/rounds/:id/vouchers", async (c) => {
+    const ov = pay.roundVoucherOverview(db, idParam(c, "id"), now());
+    const restaurants = await Promise.all(
+      ov.restaurants.map(async (r) => ({
+        ...r,
+        orders: await Promise.all(r.orders.map(async (o) => ({ ...o, payments: await withImages(o.payments) }))),
+      })),
+    );
+    return c.json({ ...ov, restaurants });
+  });
+  app.post("/api/admin/rounds/:id/finalize", async (c) => {
+    const p = await body(c, z.object({ finalized: z.boolean() }));
+    pay.finalizeRound(db, c.get("user"), idParam(c, "id"), p.finalized, now());
+    return c.json({ ok: true });
+  });
+  app.post("/api/admin/rounds/:id/restaurants/:restaurantId/close", async (c) => {
+    const p = await body(c, z.object({ closed: z.boolean() }));
+    pay.closeRestaurantVouchers(db, c.get("user"), idParam(c, "id"), idParam(c, "restaurantId"), p.closed, now());
+    return c.json({ ok: true });
+  });
+  app.get("/api/admin/rounds/:id/restaurants/:restaurantId/zip-link", async (c) => {
+    const path = `/files/zip/${idParam(c, "id")}/${idParam(c, "restaurantId")}`;
+    return c.json({ path: await signLink(path) });
+  });
+  app.patch("/api/admin/payments/:id", async (c) => {
+    const p = await body(
+      c,
+      z.object({
+        voucherCode: z.string().optional(),
+        denomination: z.number().int().optional(),
+        usesCount: z.number().int().optional(),
+        amount: z.number().int().optional(),
+        clearFlags: z.boolean().optional(),
+      }),
+    );
+    return c.json(pay.adminUpdatePayment(db, c.get("user"), idParam(c, "id"), p, now()));
+  });
+  app.post("/api/admin/import-menu", async (c) => {
+    const data = await body(c, menuFileSchema);
+    return c.json(importMenus(db, data, now()));
+  });
+
+  app.get("/api/admin/users", (c) => c.json(svc.listUsers(db)));
+  app.post("/api/admin/users/ai-ocr", async (c) => {
+    const p = await body(c, z.object({ allowed: z.boolean() }));
+    return c.json(svc.setAiAccessForAll(db, c.get("user"), p.allowed, now()));
+  });
+  app.patch("/api/admin/users/:id", async (c) => {
+    const p = await body(
+      c,
+      z.object({ role: z.enum(["user", "admin"]).optional(), status: z.enum(["active", "blocked"]).optional(), aiOcr: z.boolean().optional() }),
+    );
+    return c.json(svc.updateUserAdmin(db, c.get("user"), idParam(c, "id"), p, now()));
+  });
+
+  app.get("/api/admin/restaurants", async (c) => c.json(await restaurantsWithUrls(svc.listRestaurants(db))));
+  app.post("/api/admin/restaurants", async (c) => {
+    const p = await body(c, restaurantSchema);
+    return c.json(await withRestaurantUrls(svc.createRestaurant(db, c.get("user"), p, now())), 201);
+  });
+  app.patch("/api/admin/restaurants/:id", async (c) => {
+    const p = await body(c, restaurantSchema.partial());
+    return c.json(await withRestaurantUrls(svc.updateRestaurant(db, c.get("user"), idParam(c, "id"), p, now())));
+  });
+  app.post("/api/admin/restaurants/:id/menu-items", async (c) => {
+    const p = await body(c, menuSchema);
+    return c.json(await withDishUrl(svc.createMenuItem(db, c.get("user"), idParam(c, "id"), p, now())), 201);
+  });
+  app.patch("/api/admin/menu-items/:id", async (c) => {
+    const p = await body(c, menuSchema.partial());
+    return c.json(await withDishUrl(svc.updateMenuItem(db, c.get("user"), idParam(c, "id"), p, now())));
+  });
+
+  // ---- menu images & menu from photo ----
+  const formImage = async (c: Context) => {
+    const image = (await c.req.parseBody())["image"];
+    if (!(image instanceof File)) throw badRequest("no_image", "Thiếu ảnh");
+    return { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) };
+  };
+  const restaurantImageKind = (c: Context) => {
+    const k = c.req.param("kind") ?? "";
+    if (!images.isRestaurantImageKind(k)) throw notFound();
+    return k;
+  };
+  app.post("/api/admin/restaurants/:id/images/:kind", async (c) => {
+    const id = idParam(c, "id");
+    const kind = restaurantImageKind(c);
+    images.setRestaurantImage(db, id, kind, await formImage(c), now());
+    svc.audit(db, c.get("user").id, "restaurant.image_set", "restaurant", id, { kind }, now());
+    return c.json(await withRestaurantUrls(svc.listRestaurants(db, { ids: [id] })[0]));
+  });
+  app.delete("/api/admin/restaurants/:id/images/:kind", async (c) => {
+    const id = idParam(c, "id");
+    const kind = restaurantImageKind(c);
+    images.deleteRestaurantImage(db, id, kind);
+    svc.audit(db, c.get("user").id, "restaurant.image_delete", "restaurant", id, { kind }, now());
+    return c.json({ ok: true });
+  });
+  app.post("/api/admin/menu-items/:id/image", async (c) => {
+    const id = idParam(c, "id");
+    images.setMenuItemImage(db, id, await formImage(c), now());
+    return c.json({ ok: true });
+  });
+  app.delete("/api/admin/menu-items/:id/image", (c) => {
+    images.deleteMenuItemImage(db, idParam(c, "id"));
+    return c.json({ ok: true });
+  });
+  app.post("/api/admin/menu-ocr", async (c) => aiRead(c, "menu", (await c.req.parseBody())["image"]));
+  app.post("/api/admin/restaurants/:id/menu-from-photo", async (c) => {
+    const p = await body(
+      c,
+      z.object({
+        items: z
+          .array(z.object({ name: menuSchema.shape.name, price: menuSchema.shape.price, description: menuSchema.shape.description }))
+          .min(1)
+          .max(150),
+        hideMissing: z.boolean().default(false),
+      }),
+    );
+    return c.json(svc.saveMenuFromPhoto(db, c.get("user"), idParam(c, "id"), p, now()));
+  });
+  app.delete("/api/admin/menu-items/:id", (c) => {
+    svc.deleteMenuItem(db, c.get("user"), idParam(c, "id"), now());
+    return c.json({ ok: true });
+  });
+
+  app.get("/api/admin/rounds", (c) => c.json(svc.listRounds(db, now())));
+  app.post("/api/admin/rounds", async (c) => {
+    const p = await body(
+      c,
+      z.object({ date: z.string(), restaurantIds: z.array(z.number().int()).min(1), times: timesSchema.optional() }),
+    );
+    return c.json(svc.createRound(db, c.get("user"), p, now()), 201);
+  });
+  app.patch("/api/admin/rounds/:id", async (c) => {
+    const p = await body(
+      c,
+      z.object({ restaurantIds: z.array(z.number().int()).min(1).optional(), times: timesSchema.optional(), openNow: z.boolean().optional() }),
+    );
+    return c.json(svc.updateRound(db, c.get("user"), idParam(c, "id"), p, now()));
+  });
+  app.delete("/api/admin/rounds/:id", (c) => {
+    svc.deleteRound(db, c.get("user"), idParam(c, "id"), now());
+    return c.json({ ok: true });
+  });
+  app.get("/api/admin/rounds/:id/summary", (c) => c.json(svc.roundSummary(db, idParam(c, "id"), now())));
+  app.post("/api/admin/rounds/:id/restaurants/:restaurantId/sent", async (c) => {
+    const p = await body(c, z.object({ sent: z.boolean() }));
+    svc.markSent(db, c.get("user"), idParam(c, "id"), idParam(c, "restaurantId"), p.sent, now());
+    return c.json({ ok: true });
+  });
+
+  app.put("/api/admin/rounds/:roundId/orders", async (c) => {
+    const p = await body(c, orderSchema.extend({ userId: z.number().int(), restaurantId: z.number().int() }));
+    const order = svc.upsertOrder(
+      db,
+      { roundId: idParam(c, "roundId"), restaurantId: p.restaurantId, userId: p.userId, input: p, actor: c.get("user"), byAdmin: true },
+      now(),
+    );
+    return c.json(order);
+  });
+  app.delete("/api/admin/orders/:orderId", (c) => {
+    svc.cancelOrder(db, { orderId: idParam(c, "orderId"), actor: c.get("user"), byAdmin: true }, now());
+    return c.json({ ok: true });
+  });
+
+  return app;
+}

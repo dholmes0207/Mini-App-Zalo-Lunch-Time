@@ -1,0 +1,19 @@
+.page {
+  padding: 16px 16px 96px 16px;
+}
+
+.section-container {
+  padding: 16px;
+  background: #ffffff;
+  border-radius: 8px;
+  margin-bottom: 24px;
+}
+
+.zaui-list-item {
+  cursor: pointer;
+}
+
+/* ZaUI <Header> is position:fixed (44px + status bar). Push page content below it. */
+.has-header {
+  padding-top: calc(var(--zaui-safe-area-inset-top, 0px) + 44px);
+}
