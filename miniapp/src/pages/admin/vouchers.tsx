@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { openOutApp } from "zmp-sdk";
+import { openShareSheet } from "zmp-sdk";
 import { Button, Header, Modal, Page, useNavigate, useParams, useSnackbar } from "zmp-ui";
 
 import { useConfirm } from "@/components/confirm";
 import { PayChip, PaymentList } from "@/components/payments";
+import { useShareText } from "@/components/share";
 import { Card, ErrorBox, Field, inputCls, Loading, StatusBadge, Stepper, Toggle, useLoad } from "@/components/ui";
 import { del, fileUrl, get, patch, post } from "@/lib/api";
 import { copyText, FLAG_LABEL, longDate, vnd } from "@/lib/format";
@@ -80,6 +81,7 @@ export default function VouchersPage() {
   const { roundId } = useParams();
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
+  const share = useShareText();
   const [confirm, confirmDialog] = useConfirm();
   const { data, error, loading, reload } = useLoad(() => get<VoucherOverview>(`/api/admin/rounds/${roundId}/vouchers`), [roundId]);
   const [filter, setFilter] = useState<Filter>("all");
@@ -97,18 +99,25 @@ export default function VouchersPage() {
     }
   };
 
-  const zip = async (restaurantId: number, mode: "open" | "copy") => {
+  // No openOutApp / external browser (Zalo review rule 4.1): images go to the restaurant via Zalo's share sheet;
+  // the ZIP link is only copied (admin opens it wherever they like).
+  const copyZipLink = async (restaurantId: number) => {
     try {
       const { path } = await get<{ path: string }>(`/api/admin/rounds/${roundId}/restaurants/${restaurantId}/zip-link`);
-      const url = fileUrl(path);
-      if (mode === "copy") return toast(await copyText(url), "Đã copy link ZIP (hiệu lực 2 giờ) – mở bằng trình duyệt để tải");
-      try {
-        await openOutApp({ url });
-      } catch {
-        window.open(url, "_blank");
-      }
+      toast(await copyText(fileUrl(path)), "Đã copy link ZIP (hiệu lực 2 giờ)");
     } catch (e) {
       openSnackbar({ text: (e as Error).message, type: "error" });
+    }
+  };
+
+  const shareImages = async (r: VoucherOverview["restaurants"][number]) => {
+    const imageUrls: string[] = [];
+    for (const o of r.orders) for (const p of o.payments) if (p.imageUrl) imageUrls.push(fileUrl(p.imageUrl));
+    if (!imageUrls.length) return;
+    try {
+      await openShareSheet({ type: "image", data: { imageUrls } });
+    } catch {
+      openSnackbar({ text: "Không mở được chia sẻ ảnh – dùng Link ZIP thay thế", type: "error", duration: 4000 });
     }
   };
 
@@ -163,14 +172,22 @@ export default function VouchersPage() {
                 ))}
               </div>
               {data.counts.flagged > 0 && <p className="text-xs text-amber-700">⚠️ {data.counts.flagged} đơn có ảnh cần admin xem lại</p>}
-              <Button
-                size="small"
-                fullWidth
-                disabled={!data.remindText}
-                onClick={async () => toast(await copyText(data.remindText), "Đã copy – dán vào nhóm Zalo để nhắc")}
-              >
-                {data.remindText ? "Copy danh sách cần nhắc" : "Mọi người đã gửi đủ 🎉"}
-              </Button>
+              {data.remindText ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button size="small" onClick={() => share(data.remindText)}>
+                    Chia sẻ nhắc nhở
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    onClick={async () => toast(await copyText(data.remindText), "Đã copy – dán vào nhóm Zalo để nhắc")}
+                  >
+                    Copy danh sách
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-center text-sm text-gray-600">Mọi người đã gửi đủ 🎉</p>
+              )}
               <div className="flex items-center justify-between border-t pt-3">
                 <span className="text-sm">{finalized ? "Đã chốt – ảnh bị khoá" : "Chốt ngày (khoá gửi / xoá ảnh)"}</span>
                 <Toggle checked={finalized} onChange={finalize} />
@@ -215,15 +232,18 @@ export default function VouchersPage() {
                     <Toggle checked={!!r.closedAt} disabled={finalized} onChange={(v: boolean) => closeRestaurant(r.restaurantId, r.restaurantName, v)} />
                   </div>
                   <pre className="whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-xs">{r.text}</pre>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button size="small" onClick={() => share(r.text)}>
+                      Chia sẻ
+                    </Button>
                     <Button size="small" variant="secondary" onClick={async () => toast(await copyText(r.text), "Đã copy tóm tắt voucher")}>
                       Copy
                     </Button>
-                    <Button size="small" disabled={!r.imageCount} onClick={() => zip(r.restaurantId, "open")}>
-                      Tải ZIP
+                    <Button size="small" disabled={!r.imageCount} onClick={() => shareImages(r)}>
+                      Chia sẻ {r.imageCount} ảnh
                     </Button>
-                    <Button size="small" variant="secondary" disabled={!r.imageCount} onClick={() => zip(r.restaurantId, "copy")}>
-                      Link ZIP
+                    <Button size="small" variant="secondary" disabled={!r.imageCount} onClick={() => copyZipLink(r.restaurantId)}>
+                      Copy link ZIP
                     </Button>
                   </div>
                   {orders.map((o) => (

@@ -147,6 +147,15 @@ export const SCHEMA: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_orders_round ON orders(round_id)`,
   `CREATE INDEX IF NOT EXISTS idx_menu_rest ON menu_items(restaurant_id)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id)`,
+  // Join gate (internal app): new members wait here until they enter the team code or an admin approves them.
+  `CREATE TABLE IF NOT EXISTS pending_members (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
 ];
 
 export function applySchema(exec: (sql: string) => void) {

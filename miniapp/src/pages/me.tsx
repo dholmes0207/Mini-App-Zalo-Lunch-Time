@@ -3,6 +3,8 @@ import { createShortcut, openShareSheet } from "zmp-sdk";
 import { Avatar, Button, Header, Page, useSnackbar } from "zmp-ui";
 
 import { Card, Field, inputCls } from "@/components/ui";
+import { ZaloProfileCard } from "@/components/zalo-profile";
+import { LegalLinks } from "@/pages/legal";
 import { fileUrl, put } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import type { Me } from "@/lib/types";
@@ -67,6 +69,8 @@ export default function MePage() {
           </div>
         </Card>
 
+        <ZaloProfileCard />
+
         <Card className="space-y-3">
           <Field label="Tên hiển thị" hint="Tên này hiện trong danh sách đơn gửi quán. Để trống để dùng tên Zalo.">
             <input className={inputCls} value={name} maxLength={50} onChange={(e) => setName(e.target.value)} placeholder={me?.zaloName ?? ""} />
@@ -90,6 +94,8 @@ export default function MePage() {
           </Button>
         </Card>
         )}
+
+        <LegalLinks className="pt-2" />
 
         {devUser && (
           <Card className="space-y-2 border border-dashed border-amber-400">

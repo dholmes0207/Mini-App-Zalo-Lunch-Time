@@ -8,6 +8,8 @@ export type Me = {
   avatarUrl: string | null;
   role: Role;
   status: "active" | "blocked";
+  /** Signed in but not in the team yet (must enter the team code or be approved by an admin). */
+  pending: boolean;
   createdAt: string;
   /** May use AI (OpenAI) image reading right now – admins, or members an admin allowed. */
   aiOcr: boolean;

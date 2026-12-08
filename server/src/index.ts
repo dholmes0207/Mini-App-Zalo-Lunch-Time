@@ -14,6 +14,7 @@ const db = openDb(process.env.DB_PATH ?? "./data/lunch.db");
 
 const app = createApp({
   db,
+  joinGate: true,
   verifyToken: createZaloVerifier({ appSecret }),
   devAuth,
   ocr: process.env.OPENAI_API_KEY?.trim()

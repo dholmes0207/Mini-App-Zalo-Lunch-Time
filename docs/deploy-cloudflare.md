@@ -147,6 +147,8 @@ Backend mới có **CSDL trống**, và **người đầu tiên mở app sẽ t�
 | Khi 1 quán đã đủ | Admin | **Quản lý → Voucher** → gạt **"Chốt sớm quán này"** → Copy / Tải ZIP gửi quán ngay, không cần chờ 18:30 (quán khác vẫn mở; gạt lại để mở) |
 | Thêm QR của quán | Admin | **Quản lý → Quán → (quán)** → mục **Mã QR của quán**: tải **QR áp voucher** và **QR chuyển khoản**. Mọi người thấy ở trang **Gửi voucher**, bấm **Lưu ảnh QR** rồi quét từ thư viện ảnh trong app voucher / ngân hàng |
 | Lên thực đơn từ ảnh | Admin | **Quản lý → Quán → (quán)** → **📷 Tạo / cập nhật thực đơn từ ảnh menu** → chụp ảnh menu (nhiều trang thì thêm từng ảnh) → AI đọc tên + giá + khung ảnh món → sửa tên/giá, chạm ảnh để chỉnh khung → **Lưu**. Món trùng tên được cập nhật giá; bật "Ẩn các món cũ…" nếu muốn thay hẳn menu. Cần bật AI (OPENAI_API_KEY) |
+| Cho người mới vào nhóm | Admin | **Quản lý → Thành viên → Mã nhóm** → **Tạo mã nhóm** → **Chia sẻ** vào nhóm Zalo. Người mới mở app nhập mã là vào; không có mã thì admin bấm **Duyệt vào nhóm** ở người đó. Thành viên cũ không bị ảnh hưởng |
+| Trước khi gửi duyệt | Admin | Điền tên đơn vị vận hành + liên hệ trong `miniapp/src/lib/legal.ts`, deploy lại. Ghi mã nhóm cho người duyệt trong ghi chú phiên bản |
 | Cuối ngày | Admin | Xem tab **"Cần xem"**, bấm **Sửa / Lưu & duyệt** các ảnh có cờ ⚠️ → **Tải ZIP** hoặc **Link ZIP** từng quán → gửi quán → gạt **Chốt ngày** |
 
 Lưu ý khi thử:

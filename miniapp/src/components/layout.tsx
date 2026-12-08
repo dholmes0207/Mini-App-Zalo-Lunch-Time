@@ -23,6 +23,8 @@ import VouchersPage from "@/pages/admin/vouchers";
 import PayPage from "@/pages/pay";
 import PayHelpPage from "@/pages/pay-help";
 import HomePage from "@/pages/index";
+import JoinPage from "@/pages/join";
+import { PrivacyPage, TermsPage } from "@/pages/legal";
 import MePage from "@/pages/me";
 import OrderPage from "@/pages/order";
 
@@ -54,10 +56,21 @@ function Shell() {
     );
   }
   if (!me) return <Loading />;
+  if (me.pending) {
+    return (
+      <AnimationRoutes>
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="*" element={<JoinPage />} />
+      </AnimationRoutes>
+    );
+  }
   return (
     <>
       <AnimationRoutes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="/order/:restaurantId" element={<OrderPage />} />
         <Route path="/me" element={<MePage />} />
         <Route path="/admin" element={<AdminHome />} />

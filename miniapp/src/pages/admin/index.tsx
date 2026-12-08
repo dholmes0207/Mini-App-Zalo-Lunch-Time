@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, Header, Icon, Page, useNavigate } from "zmp-ui";
 
+import { AnnounceCard } from "@/components/announce";
 import { Card, ErrorBox, inputCls, Loading, StatusBadge, useLoad } from "@/components/ui";
 import { get } from "@/lib/api";
 import { longDate, vnToday } from "@/lib/format";
@@ -68,6 +69,8 @@ export default function AdminHome() {
             )}
           </Card>
         )}
+
+        {todayRound && todayRound.status !== "finalized" && <AnnounceCard round={todayRound} />}
 
         <Card className="space-y-2">
           <p className="text-sm font-medium">Tạo / sửa đợt ngày khác</p>

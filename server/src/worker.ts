@@ -34,6 +34,7 @@ export class LunchDO extends DurableObject<Env> {
     super(ctx, env);
     this.app = createApp({
       db: doDb(ctx.storage),
+      joinGate: true,
       // trim(): a pasted secret may carry a trailing newline/space
       verifyToken: createZaloVerifier({ appSecret: env.ZALO_APP_SECRET.trim() }),
       signingSecret: env.SIGNING_SECRET || `links:${env.ZALO_APP_SECRET.trim()}`,

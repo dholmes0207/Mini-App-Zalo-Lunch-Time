@@ -98,8 +98,12 @@ export function hasAiAccess(db: DB, u: Pick<UserRow, "id" | "role">) {
   return u.role === "admin" || !!db.prepare("SELECT 1 FROM ai_ocr_access WHERE user_id=?").get(u.id);
 }
 
+export const isPending = (db: DB, userId: number) => !!db.prepare("SELECT 1 FROM pending_members WHERE user_id=?").get(userId);
+
 export function publicUser(db: DB, u: UserRow) {
   return {
+    /** Signed in with Zalo but not yet in the team (needs the team code or an admin's approval). */
+    pending: isPending(db, u.id),
     id: u.id,
     name: userName(u),
     zaloName: u.zalo_name,
@@ -116,7 +120,12 @@ export function publicUser(db: DB, u: UserRow) {
 }
 
 /** Find or create the user for a verified Zalo ID. First user ever (or a configured ID) becomes admin. */
-export function upsertUser(db: DB, zaloId: string, now: Date, opts: { adminZaloIds?: string[]; name?: string } = {}): UserRow {
+export function upsertUser(
+  db: DB,
+  zaloId: string,
+  now: Date,
+  opts: { adminZaloIds?: string[]; name?: string; joinGate?: boolean } = {},
+): UserRow {
   const existing = db.prepare("SELECT * FROM users WHERE zalo_id = ?").get(zaloId) as UserRow | undefined;
   const forcedAdmin = opts.adminZaloIds?.includes(zaloId) ?? false;
   if (existing) {
@@ -131,6 +140,9 @@ export function upsertUser(db: DB, zaloId: string, now: Date, opts: { adminZaloI
   const info = db
     .prepare("INSERT INTO users (zalo_id, zalo_name, role, created_at) VALUES (?,?,?,?)")
     .run(zaloId, opts.name ?? null, role, iso(now));
+  if (opts.joinGate && role !== "admin") {
+    db.prepare("INSERT OR IGNORE INTO pending_members (user_id, created_at) VALUES (?,?)").run(info.lastInsertRowid, iso(now));
+  }
   return db.prepare("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid) as UserRow;
 }
 
@@ -153,7 +165,7 @@ export function updateUserAdmin(
   db: DB,
   actor: UserRow,
   userId: number,
-  p: { role?: "user" | "admin"; status?: "active" | "blocked"; aiOcr?: boolean },
+  p: { role?: "user" | "admin"; status?: "active" | "blocked"; aiOcr?: boolean; approve?: boolean },
   now: Date,
 ) {
   const u = db.prepare("SELECT * FROM users WHERE id=?").get(userId) as UserRow | undefined;
@@ -164,6 +176,7 @@ export function updateUserAdmin(
   db.prepare("UPDATE users SET role=?, status=? WHERE id=?").run(p.role ?? u.role, p.status ?? u.status, userId);
   if (p.aiOcr === true) db.prepare("INSERT OR IGNORE INTO ai_ocr_access (user_id, granted_by, granted_at) VALUES (?,?,?)").run(userId, actor.id, iso(now));
   if (p.aiOcr === false) db.prepare("DELETE FROM ai_ocr_access WHERE user_id=?").run(userId);
+  if (p.approve || p.role === "admin") db.prepare("DELETE FROM pending_members WHERE user_id=?").run(userId);
   audit(db, actor.id, "user.update", "user", userId, p, now);
   return publicUser(db, db.prepare("SELECT * FROM users WHERE id=?").get(userId) as UserRow);
 }
@@ -172,13 +185,47 @@ export function updateUserAdmin(
 export function setAiAccessForAll(db: DB, actor: UserRow, allowed: boolean, now: Date) {
   let changed = 0;
   if (allowed) {
-    for (const u of db.prepare("SELECT id FROM users WHERE status='active' AND role<>'admin'").all() as { id: number }[])
+    for (const u of db.prepare("SELECT id FROM users WHERE status='active' AND role<>'admin' AND id NOT IN (SELECT user_id FROM pending_members)").all() as { id: number }[])
       changed += db.prepare("INSERT OR IGNORE INTO ai_ocr_access (user_id, granted_by, granted_at) VALUES (?,?,?)").run(u.id, actor.id, iso(now)).changes;
   } else {
     changed = db.prepare("DELETE FROM ai_ocr_access").run().changes;
   }
   audit(db, actor.id, allowed ? "ai_ocr.grant_all" : "ai_ocr.revoke_all", "user", null, { changed }, now);
   return { changed };
+}
+
+// ---------- join code ----------
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
+
+export function getJoinCode(db: DB): string | null {
+  return (db.prepare("SELECT value FROM app_settings WHERE key='join_code'").get() as { value: string } | undefined)?.value ?? null;
+}
+
+/** code: a new code, "random" to generate one, or null to stop accepting new members by code. */
+export function setJoinCode(db: DB, actor: UserRow, code: string | null, now: Date) {
+  let value = code;
+  if (code === "random") {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    value = Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+  }
+  if (value === null) db.prepare("DELETE FROM app_settings WHERE key='join_code'").run();
+  else {
+    value = value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,20}$/.test(value)) throw badRequest("bad_code", "Mã nhóm gồm 4–20 chữ cái hoặc số, không dấu");
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('join_code', ?)").run(value);
+  }
+  audit(db, actor.id, "join_code.set", "settings", null, { enabled: value !== null }, now);
+  return { code: value };
+}
+
+/** A pending member enters the team code. */
+export function joinWithCode(db: DB, user: UserRow, code: string, now: Date) {
+  if (!isPending(db, user.id)) return;
+  const expected = getJoinCode(db);
+  if (!expected) throw badRequest("join_closed", "Nhóm chưa có mã. Nhờ admin duyệt bạn trong mục Thành viên.");
+  if (code.trim().toUpperCase() !== expected) throw badRequest("wrong_code", "Mã nhóm không đúng");
+  db.prepare("DELETE FROM pending_members WHERE user_id=?").run(user.id);
+  audit(db, user.id, "user.join", "user", user.id, {}, now);
 }
 
 // ---------- restaurants & menu ----------

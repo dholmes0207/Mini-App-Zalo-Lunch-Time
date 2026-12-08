@@ -1,10 +1,84 @@
+import { useState } from "react";
 import { Avatar, Button, Header, Page, useSnackbar } from "zmp-ui";
 
 import { useConfirm } from "@/components/confirm";
 import { Card, ErrorBox, Loading, Toggle, useLoad } from "@/components/ui";
 import { get, patch, post } from "@/lib/api";
+import { copyText } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Me } from "@/lib/types";
+import { useShareText } from "@/components/share";
+
+/** Team code new people enter on the join screen (the app's login for an internal app). */
+function JoinCodeCard({ pending, onChanged }: { pending: number; onChanged: () => void }) {
+  const { openSnackbar } = useSnackbar();
+  const share = useShareText();
+  const { data, reload } = useLoad(() => get<{ code: string | null }>("/api/admin/join-code"));
+  const [custom, setCustom] = useState("");
+  const set = async (code: string | null) => {
+    try {
+      await post("/api/admin/join-code", { code });
+      setCustom("");
+      reload();
+      onChanged();
+    } catch (e) {
+      openSnackbar({ text: (e as Error).message, type: "error" });
+    }
+  };
+  const code = data?.code;
+  const invite = `Mã vào nhóm đặt cơm trên app Lunch Time Team: ${code}`;
+  return (
+    <Card className="space-y-2">
+      <p className="font-medium">Mã nhóm (đăng nhập cho người mới)</p>
+      <p className="text-xs text-gray-500">
+        Người mới mở app phải nhập mã này mới vào được. Không có mã thì họ chờ bạn bấm “Duyệt” bên dưới.
+        {pending > 0 && <b className="text-amber-700"> Đang có {pending} người chờ duyệt.</b>}
+      </p>
+      {data &&
+        (code ? (
+          <>
+            <p className="rounded-lg bg-gray-50 py-2 text-center font-mono text-2xl tracking-widest">{code}</p>
+            <div className="grid grid-cols-3 gap-2">
+              <Button size="small" onClick={() => share(invite)}>
+                Chia sẻ
+              </Button>
+              <Button
+                size="small"
+                variant="secondary"
+                onClick={async () => openSnackbar({ text: (await copyText(code)) ? "Đã copy mã" : "Không copy được", type: "success" })}
+              >
+                Copy
+              </Button>
+              <Button size="small" variant="secondary" onClick={() => set("random")}>
+                Đổi mã
+              </Button>
+            </div>
+            <button className="w-full text-center text-xs text-gray-500 underline" onClick={() => set(null)}>
+              Tắt mã (chỉ vào được khi admin duyệt)
+            </button>
+          </>
+        ) : (
+          <Button size="small" fullWidth onClick={() => set("random")}>
+            Tạo mã nhóm
+          </Button>
+        ))}
+      {data && (
+        <div className="flex gap-2">
+          <input
+            className="min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-sm uppercase"
+            placeholder="Hoặc tự đặt mã (4–20 ký tự)"
+            value={custom}
+            maxLength={20}
+            onChange={(e) => setCustom(e.target.value)}
+          />
+          <Button size="small" variant="secondary" disabled={custom.trim().length < 4} onClick={() => set(custom)}>
+            Lưu
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export default function UsersPage() {
   const { me } = useSession();
@@ -12,7 +86,8 @@ export default function UsersPage() {
   const [confirm, confirmDialog] = useConfirm();
   const { data, error, loading, reload } = useLoad(() => get<Me[]>("/api/admin/users"));
 
-  const members = data?.filter((u) => u.role !== "admin" && u.status === "active") ?? [];
+  const members = data?.filter((u) => u.role !== "admin" && u.status === "active" && !u.pending) ?? [];
+  const pending = data?.filter((u) => u.pending && u.status === "active").length ?? 0;
   const withAi = members.filter((u) => u.aiOcrGranted).length;
 
   const setAll = async (allowed: boolean) => {
@@ -32,7 +107,7 @@ export default function UsersPage() {
     }
   };
 
-  const update = async (u: Me, body: Partial<Pick<Me, "role" | "status">> & { aiOcr?: boolean }) => {
+  const update = async (u: Me, body: Partial<Pick<Me, "role" | "status">> & { aiOcr?: boolean; approve?: true }) => {
     try {
       await patch(`/api/admin/users/${u.id}`, body);
       reload();
@@ -47,9 +122,10 @@ export default function UsersPage() {
       {confirmDialog}
       <div className="space-y-4 p-4">
         <div className="rounded-xl bg-blue-50 p-3 text-xs text-blue-800">
-          Mời người mới: console Zalo Mini App → Quản lý → Phân quyền thành viên → Người dùng thử nghiệm → Tạo link mời (hạn 30 phút), dán vào nhóm
-          Zalo. Người được mời mở app lần đầu sẽ tự xuất hiện ở đây.
+          Khi app còn ở bản thử nghiệm, người mới cần được mời làm người dùng thử trong console Zalo Mini App (Quản lý → Phân quyền thành viên).
+          Mở app lần đầu, họ sẽ xuất hiện ở đây và cần nhập mã nhóm (hoặc được bạn duyệt).
         </div>
+        <JoinCodeCard pending={pending} onChanged={reload} />
         {loading && !data && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}
         {data && (
@@ -85,9 +161,14 @@ export default function UsersPage() {
                     <p className="text-xs text-gray-500">
                       {u.role === "admin" ? "Admin" : "Thành viên"}
                       {u.status === "blocked" && " · đã khoá"}
+                      {u.pending && <b className="text-amber-700"> · chờ vào nhóm</b>}
                       {u.id === me?.id && " · bạn"}
                     </p>
-                    {u.role === "admin" ? (
+                    {u.pending ? (
+                      <Button className="mt-1" size="small" onClick={() => update(u, { approve: true })}>
+                        Duyệt vào nhóm
+                      </Button>
+                    ) : u.role === "admin" ? (
                       <p className="mt-1 text-xs text-gray-500">AI: luôn được</p>
                     ) : (
                       <div className="mt-1">

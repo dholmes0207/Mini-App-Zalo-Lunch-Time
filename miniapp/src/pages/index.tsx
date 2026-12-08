@@ -3,6 +3,7 @@ import { Button, Header, Icon, Page, useNavigate, useSnackbar } from "zmp-ui";
 
 import { useConfirm } from "@/components/confirm";
 import { PayChip } from "@/components/payments";
+import { ZaloProfileCard } from "@/components/zalo-profile";
 import { Card, Empty, ErrorBox, Loading, StatusBadge, useLoad, useNow } from "@/components/ui";
 import { del, get } from "@/lib/api";
 import { hhmm, longDate, untilText, vnd } from "@/lib/format";
@@ -137,6 +138,7 @@ export default function HomePage() {
         <p className="text-sm text-gray-600">
           Xin chào <b>{me?.name}</b> 👋
         </p>
+        {!me?.displayName && <ZaloProfileCard dismissible />}
 
         {loading && !data && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}

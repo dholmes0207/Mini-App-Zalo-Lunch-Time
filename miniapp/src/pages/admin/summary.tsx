@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, Header, Page, useNavigate, useParams, useSnackbar } from "zmp-ui";
 
+import { useShareText } from "@/components/share";
 import { Card, Empty, ErrorBox, Loading, StatusBadge, Toggle, useLoad } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { copyText, longDate, vnd } from "@/lib/format";
@@ -19,6 +20,7 @@ function RestaurantBlock({
 }) {
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
+  const share = useShareText();
   const [open, setOpen] = useState(false);
   const [addUser, setAddUser] = useState("");
   const ordered = new Set(s.orders.map((o) => o.userId));
@@ -54,16 +56,19 @@ function RestaurantBlock({
         </>
       )}
 
-      <div className="flex gap-2">
+      <div className="grid grid-cols-3 gap-2">
+        <Button size="small" disabled={!s.orders.length} onClick={() => share(s.text)}>
+          Chia sẻ
+        </Button>
         <Button
           size="small"
-          fullWidth
+          variant="secondary"
           disabled={!s.orders.length}
           onClick={async () => openSnackbar({ text: (await copyText(s.text)) ? "Đã copy – dán vào Zalo cho quán" : "Không copy được", type: "success" })}
         >
-          Copy text gửi quán
+          Copy text
         </Button>
-        <Button size="small" variant="secondary" fullWidth disabled={!s.orders.length} onClick={() => setOpen(!open)}>
+        <Button size="small" variant="secondary" disabled={!s.orders.length} onClick={() => setOpen(!open)}>
           {open ? "Ẩn chi tiết" : "Chi tiết"}
         </Button>
       </div>

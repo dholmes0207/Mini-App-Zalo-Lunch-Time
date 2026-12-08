@@ -78,8 +78,8 @@ export function useSaveImage() {
       await saveImageToGallery({ imageUrl: url });
       openSnackbar({ text: "Đã lưu ảnh vào máy", type: "success" });
     } catch {
-      // Outside Zalo (browser) or permission denied: open the image so it can be long-pressed / saved.
-      window.open(url, "_blank");
+      // Permission denied / outside Zalo. No external browser (Zalo review rule 4.1): long-press the image instead.
+      openSnackbar({ text: "Không lưu được ảnh. Bấm “Xem to” rồi nhấn giữ vào ảnh để lưu.", type: "error", duration: 4000 });
     }
   };
 }

@@ -25,6 +25,8 @@ export type AppDeps = {
   signingSecret: string;
   /** Server-side OCR via OpenAI; omitted = disabled (clients use on-device OCR). */
   ocr?: ocr.OcrConfig;
+  /** Internal app: new users must enter the team code (or be approved by an admin) before using anything. */
+  joinGate?: boolean;
 };
 
 type Env = { Variables: { user: svc.UserRow } };
@@ -104,7 +106,7 @@ export function createApp(deps: AppDeps) {
   app.get("/api/health", (c) =>
     c.json({
       ok: true,
-      build: "2026-12-08-ai-access",
+      build: "2026-12-08-review-fixes",
       time: now().toISOString(),
       lastAuthError,
       ocr: deps.ocr
@@ -245,8 +247,11 @@ export function createApp(deps: AppDeps) {
     const user = svc.upsertUser(db, zaloId, now(), {
       adminZaloIds: deps.adminZaloIds,
       name: deps.devAuth ? c.req.header("X-Dev-Name") : undefined,
+      joinGate: deps.joinGate,
     });
     if (user.status === "blocked") throw forbidden("Tài khoản của bạn đã bị khoá");
+    const open = c.req.path === "/api/me" || c.req.path === "/api/join" || c.req.path === "/api/me/profile";
+    if (!open && svc.isPending(db, user.id)) throw new HttpError(403, "not_member", "Bạn chưa vào nhóm. Nhập mã nhóm do admin cung cấp.");
     c.set("user", user);
     await next();
   });
@@ -263,6 +268,25 @@ export function createApp(deps: AppDeps) {
     return { ...p, aiOcr: p.aiOcr && !!deps.ocr };
   };
   app.get("/api/me", (c) => c.json(meDto(c.get("user"))));
+  // Wrong-code throttle: 10 tries per user per hour (kept in memory; enough for a small team).
+  const joinTries = new Map<number, { n: number; until: number }>();
+  app.post("/api/join", async (c) => {
+    const { code } = await body(c, z.object({ code: z.string().max(40) }));
+    const u = c.get("user");
+    const t = joinTries.get(u.id);
+    const nowMs = now().getTime();
+    if (t && t.until > nowMs && t.n >= 10) throw new HttpError(429, "too_many_tries", "Nhập sai quá nhiều lần, thử lại sau 1 giờ");
+    try {
+      svc.joinWithCode(db, u, code, now());
+    } catch (e) {
+      if (e instanceof HttpError && e.code === "wrong_code") {
+        joinTries.set(u.id, t && t.until > nowMs ? { n: t.n + 1, until: t.until } : { n: 1, until: nowMs + 3600e3 });
+      }
+      throw e;
+    }
+    joinTries.delete(u.id);
+    return c.json(meDto(u));
+  });
   app.put("/api/me/profile", async (c) => {
     const p = await body(
       c,
@@ -447,6 +471,11 @@ export function createApp(deps: AppDeps) {
   });
 
   app.get("/api/admin/users", (c) => c.json(svc.listUsers(db)));
+  app.get("/api/admin/join-code", (c) => c.json({ code: svc.getJoinCode(db) }));
+  app.post("/api/admin/join-code", async (c) => {
+    const p = await body(c, z.object({ code: z.string().max(40).nullable() }));
+    return c.json(svc.setJoinCode(db, c.get("user"), p.code, now()));
+  });
   app.post("/api/admin/users/ai-ocr", async (c) => {
     const p = await body(c, z.object({ allowed: z.boolean() }));
     return c.json(svc.setAiAccessForAll(db, c.get("user"), p.allowed, now()));
@@ -454,7 +483,12 @@ export function createApp(deps: AppDeps) {
   app.patch("/api/admin/users/:id", async (c) => {
     const p = await body(
       c,
-      z.object({ role: z.enum(["user", "admin"]).optional(), status: z.enum(["active", "blocked"]).optional(), aiOcr: z.boolean().optional() }),
+      z.object({
+        role: z.enum(["user", "admin"]).optional(),
+        status: z.enum(["active", "blocked"]).optional(),
+        aiOcr: z.boolean().optional(),
+        approve: z.literal(true).optional(),
+      }),
     );
     return c.json(svc.updateUserAdmin(db, c.get("user"), idParam(c, "id"), p, now()));
   });

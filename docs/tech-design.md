@@ -35,4 +35,7 @@ assets/    icon, banner
 | Chốt voucher từng quán | Bảng `round_restaurant_closures`; quán đã chốt chặn gửi/xoá ảnh, bỏ khỏi danh sách nhắc | Gửi quán sớm, không chờ hạn 18:30 |
 | QR quán & ảnh món | Bảng `restaurant_images` (voucher_qr / pay_qr) và `menu_item_images`, BLOB trong SQLite, không tự xoá. Link ký HMAC theo phiên bản ảnh (`?v=updated_at&sig=`) nên cache được lâu | Quét QR áp voucher / chuyển khoản từ xa; chọn món có hình |
 | Thực đơn từ ảnh (AI) | `POST /api/admin/menu-ocr` → OpenAI trả món, giá, khung ảnh (phần nghìn); admin duyệt rồi `POST …/menu-from-photo` (khớp theo tên, chỉ ẩn không xoá); ảnh món cắt trên điện thoại từ ảnh gốc | Không phải nhập tay menu |
+| Mã nhóm (đăng nhập app nội bộ) | Người mới vào `pending_members`; mọi API trừ `/api/me`, `/api/me/profile`, `/api/join` trả 403 `not_member` cho tới khi nhập mã (`app_settings.join_code`, sai tối đa 10 lần/giờ) hoặc admin duyệt (`PATCH /api/admin/users/:id {approve:true}`) | Chính sách duyệt Zalo 6.4: app nội bộ phải có màn đăng nhập; chặn người lạ khi public |
+| Chính sách & điều khoản | Trang trong app `/privacy`, `/terms`; tên đơn vị + liên hệ ở `miniapp/src/lib/legal.ts` | Chính sách duyệt Zalo 4.8 |
+| Quyền tên/ảnh Zalo | Không hỏi khi mở app; chỉ đồng bộ ngầm nếu đã cho phép (`getSetting`), còn lại hỏi qua thẻ có giải thích + nút "Cho phép" | Chính sách duyệt Zalo 6.1/6.3 |
 | Xác minh Zalo | `appsecret_proof` = HMAC-SHA256(token, app secret) bằng WebCrypto | Bắt buộc từ 01/01/2024; chạy được cả Node lẫn Workers |
