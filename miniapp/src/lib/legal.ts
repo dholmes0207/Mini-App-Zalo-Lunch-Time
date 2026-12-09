@@ -3,7 +3,7 @@
  * to be named clearly). Fill in before submitting the app for review: use the same business that owns the
  * Official Account used to verify the Mini App.
  */
-export const APP_NAME = "Lunch Time Team";
+export const APP_NAME = "Lunch Time by WeLoyalty";
 // Business behind the verified Official Account. Users are NOT its employees: it only operates the app
 // for a lunch group. Replace with the full legal company name ("WeLoyalty (Công ty …)") once known.
 export const OPERATOR = "WeLoyalty";

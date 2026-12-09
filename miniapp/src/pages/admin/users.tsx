@@ -5,6 +5,7 @@ import { useConfirm } from "@/components/confirm";
 import { Card, ErrorBox, Loading, Toggle, useLoad } from "@/components/ui";
 import { get, patch, post } from "@/lib/api";
 import { copyText } from "@/lib/format";
+import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 import type { Me } from "@/lib/types";
 import { useShareText } from "@/components/share";
@@ -26,7 +27,7 @@ function JoinCodeCard({ pending, onChanged }: { pending: number; onChanged: () =
     }
   };
   const code = data?.code;
-  const invite = `Mã vào nhóm đặt cơm trên app Lunch Time Team: ${code}`;
+  const invite = `Mã vào nhóm đặt cơm trên app ${APP_NAME}: ${code}`;
   return (
     <Card className="space-y-2">
       <p className="font-medium">Mã nhóm (đăng nhập cho người mới)</p>

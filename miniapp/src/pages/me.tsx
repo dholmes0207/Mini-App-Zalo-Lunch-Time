@@ -6,6 +6,7 @@ import { Card, Field, inputCls } from "@/components/ui";
 import { ZaloProfileCard } from "@/components/zalo-profile";
 import { LegalLinks } from "@/pages/legal";
 import { fileUrl, put } from "@/lib/api";
+import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
@@ -48,7 +49,7 @@ export default function MePage() {
     try {
       await openShareSheet({
         type: "zmp",
-        data: { title: "Lunch Time Team", description: "Đặt cơm trưa & gửi voucher", thumbnail: fileUrl("/static/icon.png") },
+        data: { title: APP_NAME, description: "Đặt cơm trưa & gửi voucher", thumbnail: fileUrl("/static/icon.png") },
       });
     } catch (e) {
       openSnackbar({ text: `Không chia sẻ được: ${(e as Error).message}`, type: "error" });

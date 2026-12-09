@@ -7,6 +7,7 @@ import { ZaloProfileCard } from "@/components/zalo-profile";
 import { Card, Empty, ErrorBox, Loading, StatusBadge, useLoad, useNow } from "@/components/ui";
 import { del, get } from "@/lib/api";
 import { hhmm, longDate, untilText, vnd } from "@/lib/format";
+import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 import type { Order, Round, Today } from "@/lib/types";
 
@@ -132,7 +133,7 @@ export default function HomePage() {
 
   return (
     <Page className="has-header bg-gray-50 pb-24">
-      <Header title="Lunch Time Team" showBackIcon={false} />
+      <Header title={APP_NAME} showBackIcon={false} />
       {confirmDialog}
       <div className="space-y-4 p-4">
         <p className="text-sm text-gray-600">

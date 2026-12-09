@@ -4,6 +4,7 @@ import { useShareText } from "@/components/share";
 import { Card, useLoad } from "@/components/ui";
 import { get } from "@/lib/api";
 import { copyText, longDate, untilText } from "@/lib/format";
+import { APP_NAME } from "@/lib/legal";
 import type { Round, RoundStatus, Summary } from "@/lib/types";
 
 type Announcement = { key: string; label: string; when: string; for: RoundStatus[]; text: () => string };
@@ -36,7 +37,7 @@ export function AnnounceCard({ round }: { round: Round }) {
           `🍱 Đặt cơm trưa – ${day}`,
           names && `Quán hôm nay: ${names}`,
           `Nhận đơn ${t.openTime}–${t.softCloseTime} (muộn nhất ${t.hardCloseTime}).`,
-          "Vào app Lunch Time Team để đặt nhé!",
+          `Vào app ${APP_NAME} để đặt nhé!`,
         ]
           .filter(Boolean)
           .join("\n"),
