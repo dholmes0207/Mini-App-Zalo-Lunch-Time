@@ -49,7 +49,7 @@ export function ImagePickButtons({
         <Button size={size} onClick={pick} loading={busy} disabled={busy}>
           {label}
         </Button>
-        <button className="text-sm text-gray-600 underline" disabled={busy} onClick={() => input.current?.click()}>
+        <button className="text-sm text-ink-soft underline" disabled={busy} onClick={() => input.current?.click()}>
           Chọn từ thư viện
         </button>
       </div>
@@ -92,7 +92,7 @@ export function QrCard({ title, hint, path }: { title: string; hint: string; pat
     <div className="space-y-2 text-center">
       <p className="font-medium">{title}</p>
       <img src={fileUrl(path)} alt={title} className="mx-auto max-h-64 rounded-lg ring-1 ring-black/10" onClick={() => setZoom(true)} />
-      <p className="text-xs text-gray-500">{hint}</p>
+      <p className="text-xs text-ink-soft">{hint}</p>
       <div className="flex justify-center gap-2">
         <Button size="small" onClick={() => save(path)}>
           Lưu ảnh QR

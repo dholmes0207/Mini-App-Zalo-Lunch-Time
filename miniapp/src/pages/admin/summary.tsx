@@ -30,13 +30,13 @@ function RestaurantBlock({
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-lg font-semibold">{s.restaurantName}</p>
-          {s.contact && <p className="text-xs text-gray-500">{s.contact}</p>}
+          {s.contact && <p className="text-xs text-ink-soft">{s.contact}</p>}
         </div>
         <Toggle checked={s.sent} onChange={onToggleSent} label={s.sent ? "Đã gửi" : "Chưa gửi"} />
       </div>
 
       {s.orders.length === 0 ? (
-        <p className="text-sm text-gray-500">Chưa có đơn.</p>
+        <p className="text-sm text-ink-soft">Chưa có đơn.</p>
       ) : (
         <>
           <ul className="space-y-1 text-sm">
@@ -81,13 +81,13 @@ function RestaurantBlock({
                 <p className="font-medium">
                   {o.userName} {o.isLate && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">muộn</span>}
                 </p>
-                <p className="text-gray-600">
+                <p className="text-ink-soft">
                   {o.items.map((i) => `${i.name} x${i.quantity}${i.note ? ` (${i.note})` : ""}`).join("; ")}
                 </p>
-                {o.note && <p className="text-xs text-gray-500">{o.note}</p>}
+                {o.note && <p className="text-xs text-ink-soft">{o.note}</p>}
               </div>
               <button
-                className="shrink-0 text-xs font-medium text-[#F0582A]"
+                className="shrink-0 text-xs font-medium text-brand-500"
                 onClick={() => navigate(`/order/${s.restaurantId}?roundId=${roundId}&userId=${o.userId}`)}
               >
                 Sửa
@@ -141,7 +141,7 @@ export default function SummaryPage() {
 
   const s = data?.summary;
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title="Tổng hợp đơn" />
       <div className="space-y-4 p-4">
         {loading && !data && <Loading />}
@@ -153,14 +153,14 @@ export default function SummaryPage() {
                 <span className="font-semibold">{longDate(s.round.date)}</span>
                 <StatusBadge status={s.round.status} />
               </div>
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-ink-soft">
                 {s.totalOrders} đơn · {vnd(s.totalAmount)} · {s.round.sentRestaurantIds.length}/{s.restaurants.length} quán đã gửi
               </p>
-              <div className="flex gap-4 text-xs text-gray-500">
+              <div className="flex gap-4 text-xs text-ink-soft">
                 <button className="underline" onClick={reload}>
                   Làm mới
                 </button>
-                <button className="font-medium text-[#F0582A] underline" onClick={() => navigate(`/admin/vouchers/${s.round.id}`)}>
+                <button className="font-medium text-brand-500 underline" onClick={() => navigate(`/admin/vouchers/${s.round.id}`)}>
                   Theo dõi voucher →
                 </button>
               </div>

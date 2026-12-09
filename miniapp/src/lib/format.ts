@@ -34,11 +34,11 @@ export const STATUS_LABEL: Record<RoundStatus, string> = {
 };
 
 export const STATUS_COLOR: Record<RoundStatus, string> = {
-  scheduled: "bg-gray-100 text-gray-700",
-  open: "bg-green-100 text-green-800",
-  late: "bg-amber-100 text-amber-800",
-  locked: "bg-red-100 text-red-700",
-  finalized: "bg-blue-100 text-blue-800",
+  scheduled: "bg-[#F1ECE7] text-ink-soft",
+  open: "bg-[#DDF3E4] text-[#1F7A45]",
+  late: "bg-[#FFF0C2] text-[#8A5A00]",
+  locked: "bg-[#FDE2DE] text-[#B4271B]",
+  finalized: "bg-[#E3E8FF] text-[#3842A8]",
 };
 
 export async function copyText(text: string): Promise<boolean> {
@@ -62,7 +62,7 @@ import type { PayStatus, PaymentFlag } from "./types";
 
 export const PAY_LABEL: Record<PayStatus, string> = { none: "Chưa gửi voucher", short: "Còn thiếu", exact: "Đủ", over: "Thừa" };
 export const PAY_COLOR: Record<PayStatus, string> = {
-  none: "bg-gray-100 text-gray-700",
+  none: "bg-gray-100 text-ink",
   short: "bg-red-100 text-red-700",
   exact: "bg-green-100 text-green-800",
   over: "bg-blue-100 text-blue-800",

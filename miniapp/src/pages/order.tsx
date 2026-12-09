@@ -3,7 +3,7 @@ import { Button, Header, Page, useNavigate, useParams, useSearchParams, useSnack
 
 import { useConfirm } from "@/components/confirm";
 import { ImageViewer } from "@/components/images";
-import { Card, ErrorBox, inputCls, Loading, Stepper, useLoad } from "@/components/ui";
+import { Card, ErrorBox, inputCls, Loading, SectionTitle, Stepper, Thumb, useLoad } from "@/components/ui";
 import { del, fileUrl, get, put } from "@/lib/api";
 import { vnd } from "@/lib/format";
 import type { Order, Restaurant, Round, Summary, Today } from "@/lib/types";
@@ -112,8 +112,8 @@ export default function OrderPage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-40">
-      <Header title={data?.restaurant.name ?? "Đặt món"} />
+    <Page className="has-header bg-cream pb-40">
+      <Header title="Đặt món" />
       {confirmDialog}
       {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
       <div className="space-y-3 p-4">
@@ -122,42 +122,53 @@ export default function OrderPage() {
         {data && (
           <>
             {adminMode && (
-              <div className="rounded-xl bg-blue-50 p-3 text-sm text-blue-800">
+              <div className="rounded-2xl bg-[#E3E8FF] p-3 text-sm text-[#3842A8]">
                 Admin đang sửa đơn của <b>{data.userName ?? `thành viên #${adminUserId}`}</b>
               </div>
             )}
-            {!editable && <div className="rounded-xl bg-gray-100 p-3 text-sm text-gray-700">Hiện không thể đặt hoặc sửa đơn.</div>}
+            <Card className="flex items-center gap-3">
+              <Thumb
+                src={menu.find((m) => m.imageUrl)?.imageUrl ? fileUrl(menu.find((m) => m.imageUrl)!.imageUrl!) : null}
+                name={data.restaurant.name}
+                size={52}
+              />
+              <div className="min-w-0">
+                <p className="truncate text-lg font-extrabold">{data.restaurant.name}</p>
+                <p className="text-xs text-ink-soft">
+                  {menu.length} món{data.existing ? " · bạn đã đặt ở quán này" : ""}
+                </p>
+              </div>
+            </Card>
+            {!editable && <div className="rounded-2xl bg-[#F1ECE7] p-3 text-sm text-ink-soft">Hiện không thể đặt hoặc sửa đơn.</div>}
             {menu.length === 0 && <Card>Quán chưa có món nào.</Card>}
+            {menu.length > 0 && <SectionTitle>Thực đơn</SectionTitle>}
             {menu.map((m) => {
               const l = lines[m.id] ?? { quantity: 0, note: "" };
+              const picked = l.quantity > 0;
               return (
-                <Card key={m.id} className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    {m.imageUrl && (
-                      <img
-                        src={fileUrl(m.imageUrl)}
-                        alt=""
-                        loading="lazy"
-                        className="h-16 w-16 shrink-0 rounded-xl object-cover"
-                        onClick={() => setZoom(fileUrl(m.imageUrl!))}
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium">
-                        {m.name} {!m.isActive && <span className="text-xs text-gray-500">(đã ẩn)</span>}
+                <Card key={m.id} className={`space-y-3 p-3 transition ${picked ? "outline outline-2 outline-brand-500/70" : ""}`}>
+                  <div className="flex gap-3">
+                    <button className="shrink-0" disabled={!m.imageUrl} onClick={() => m.imageUrl && setZoom(fileUrl(m.imageUrl))}>
+                      <Thumb src={m.imageUrl ? fileUrl(m.imageUrl) : null} name={m.name} size={84} />
+                    </button>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <p className="font-bold leading-snug">
+                        {m.name} {!m.isActive && <span className="text-xs font-normal text-ink-faint">(đã ẩn)</span>}
                       </p>
-                      {m.description && <p className="text-xs text-gray-500">{m.description}</p>}
-                      <p className="text-sm font-semibold text-[#F0582A]">{vnd(m.price)}</p>
+                      {m.description && <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{m.description}</p>}
+                      <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+                        <span className="tabular text-base font-extrabold text-brand-600">{vnd(m.price)}</span>
+                        {editable ? (
+                          <Stepper value={l.quantity} onChange={(q) => setLine(m.id, { quantity: q })} />
+                        ) : (
+                          picked && <span className="rounded-full bg-brand-50 px-2.5 py-1 text-sm font-bold text-brand-700">×{l.quantity}</span>
+                        )}
+                      </div>
                     </div>
-                    {editable ? (
-                      <Stepper value={l.quantity} onChange={(q) => setLine(m.id, { quantity: q })} />
-                    ) : (
-                      l.quantity > 0 && <span className="font-semibold">x{l.quantity}</span>
-                    )}
                   </div>
-                  {l.quantity > 0 && editable && (
+                  {picked && editable && (
                     <input
-                      className={inputCls}
+                      className={`${inputCls} py-2 text-sm`}
                       placeholder="Ghi chú món (vd: ít cơm, không hành)"
                       value={l.note}
                       maxLength={200}
@@ -168,11 +179,12 @@ export default function OrderPage() {
               );
             })}
             {editable && (
-              <Card>
+              <Card className="space-y-2">
+                <p className="text-sm font-semibold">Ghi chú cho cả đơn</p>
                 <textarea
-                  className={inputCls}
+                  className={`${inputCls} text-sm`}
                   rows={2}
-                  placeholder="Ghi chú cho cả đơn (không bắt buộc)"
+                  placeholder="Không bắt buộc"
                   value={note}
                   maxLength={300}
                   onChange={(e) => setNote(e.target.value)}
@@ -189,14 +201,24 @@ export default function OrderPage() {
       </div>
 
       {data && editable && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="mb-2 flex items-center justify-between text-sm">
-            <span className="text-gray-600">{count} món</span>
-            <span className="text-lg font-bold tabular-nums">{vnd(total)}</span>
+        <div className="fixed inset-x-0 bottom-0 z-10 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+          <div className="flex items-center gap-3 rounded-[22px] bg-ink p-2 pl-4 text-white shadow-[0_12px_32px_-12px_rgba(36,23,15,0.6)]">
+            <span className="relative text-2xl">
+              🛍️
+              {count > 0 && (
+                <span className="absolute -right-2 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-brand-500 px-1 text-[11px] font-bold">
+                  {count}
+                </span>
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[11px] text-white/60">{count ? `${count} món` : "Chưa chọn món"}</span>
+              <span className="tabular block text-lg font-extrabold leading-tight">{vnd(total)}</span>
+            </span>
+            <Button loading={saving} disabled={count === 0 || saving} onClick={save}>
+              {data.existing ? "Cập nhật đơn" : "Đặt món"}
+            </Button>
           </div>
-          <Button fullWidth loading={saving} disabled={count === 0 || saving} onClick={save}>
-            {data.existing ? "Cập nhật đơn" : "Đặt món"}
-          </Button>
         </div>
       )}
     </Page>

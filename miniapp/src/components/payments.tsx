@@ -27,7 +27,7 @@ export function PaymentList({
   canDelete?: (p: Payment) => boolean;
 }) {
   const [zoom, setZoom] = useState<string | null>(null);
-  if (!payments.length) return <p className="text-sm text-gray-500">Chưa có ảnh nào.</p>;
+  if (!payments.length) return <p className="text-sm text-ink-soft">Chưa có ảnh nào.</p>;
   return (
     <>
       <ul className="divide-y">
@@ -38,16 +38,16 @@ export function PaymentList({
                 <img src={fileUrl(p.imageUrl)} alt="" className="h-16 w-12 rounded-lg object-cover ring-1 ring-black/10" />
               </button>
             ) : (
-              <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-center text-[10px] text-gray-400">
+              <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-center text-[10px] text-ink-faint">
                 Ảnh đã xoá
               </div>
             )}
             <div className="min-w-0 flex-1 text-sm">
               <p className="font-medium">
-                {paymentLabel(p)} <span className="text-gray-500">= {vnd(p.amount)}</span>
+                {paymentLabel(p)} <span className="text-ink-soft">= {vnd(p.amount)}</span>
               </p>
-              {p.voucherCode && <p className="font-mono text-xs text-gray-600">{p.voucherCode}</p>}
-              <p className="text-xs text-gray-500">
+              {p.voucherCode && <p className="font-mono text-xs text-ink-soft">{p.voucherCode}</p>}
+              <p className="text-xs text-ink-soft">
                 {p.submittedByName}
                 {p.ocrUsedAt && ` · dùng ${p.ocrUsedAt}`}
                 {p.isLate && <span className="ml-1 rounded bg-amber-100 px-1 text-amber-800">muộn</span>}
@@ -60,7 +60,7 @@ export function PaymentList({
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
               {onEdit && (
-                <button className="font-medium text-[#F0582A]" onClick={() => onEdit(p)}>
+                <button className="font-medium text-brand-500" onClick={() => onEdit(p)}>
                   Sửa
                 </button>
               )}

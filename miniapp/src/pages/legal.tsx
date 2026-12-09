@@ -8,19 +8,19 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-1">
       <h2 className="font-semibold">{title}</h2>
-      <div className="space-y-1 text-sm leading-relaxed text-gray-700">{children}</div>
+      <div className="space-y-1 text-sm leading-relaxed text-ink">{children}</div>
     </section>
   );
 }
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Page className="has-header bg-gray-50 pb-16">
+    <Page className="has-header bg-cream pb-16">
       <Header title={title} />
       <div className="p-4">
         <Card className="space-y-4">
           {children}
-          <p className="text-xs text-gray-500">Cập nhật lần cuối: {POLICY_UPDATED}</p>
+          <p className="text-xs text-ink-soft">Cập nhật lần cuối: {POLICY_UPDATED}</p>
         </Card>
       </div>
     </Page>
@@ -142,7 +142,7 @@ export function TermsPage() {
 export function LegalLinks({ className = "" }: { className?: string }) {
   const navigate = useNavigate();
   return (
-    <p className={`text-center text-xs text-gray-500 ${className}`}>
+    <p className={`text-center text-xs text-ink-soft ${className}`}>
       <button className="underline" onClick={() => navigate("/privacy")}>
         Chính sách bảo mật
       </button>

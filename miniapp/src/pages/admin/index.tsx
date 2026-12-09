@@ -2,19 +2,21 @@ import { useState } from "react";
 import { Button, Header, Icon, Page, useNavigate } from "zmp-ui";
 
 import { AnnounceCard } from "@/components/announce";
-import { Card, ErrorBox, inputCls, Loading, StatusBadge, useLoad } from "@/components/ui";
+import { Card, Chevron, ErrorBox, inputCls, Loading, SectionTitle, StatusBadge, useLoad } from "@/components/ui";
 import { get } from "@/lib/api";
 import { longDate, vnToday } from "@/lib/format";
 import type { Round } from "@/lib/types";
 
 function LinkRow({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center justify-between rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+    <button onClick={onClick} className="flex w-full items-center justify-between rounded-2.5xl bg-white p-3 shadow-card transition active:scale-[0.98]">
       <span className="flex items-center gap-3">
-        <Icon icon={icon as never} />
-        <span className="font-medium">{label}</span>
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+          <Icon icon={icon as never} />
+        </span>
+        <span className="font-semibold">{label}</span>
       </span>
-      <Icon icon="zi-chevron-right" />
+      <Chevron className="text-ink-faint" />
     </button>
   );
 }
@@ -27,7 +29,7 @@ export default function AdminHome() {
   const todayRound = rounds?.find((r) => r.date === today);
 
   return (
-    <Page className="has-header bg-gray-50 pb-24">
+    <Page className="has-header bg-cream pb-24">
       <Header title="Quản lý" showBackIcon={false} />
       <div className="space-y-4 p-4">
         {loading && !rounds && <Loading />}
@@ -41,7 +43,7 @@ export default function AdminHome() {
             </div>
             {todayRound ? (
               <>
-                <p className="text-sm text-gray-600">
+                <p className="text-sm text-ink-soft">
                   {todayRound.restaurantIds.length} quán · nhận đơn {todayRound.times.openTime}–{todayRound.times.softCloseTime} (khoá{" "}
                   {todayRound.times.hardCloseTime})
                 </p>
@@ -89,12 +91,12 @@ export default function AdminHome() {
 
         {rounds && rounds.length > 0 && (
           <section className="space-y-2">
-            <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-gray-500">Các đợt gần đây</h2>
+            <SectionTitle>Các đợt gần đây</SectionTitle>
             {rounds.map((r) => (
               <button
                 key={r.id}
                 onClick={() => navigate(`/admin/vouchers/${r.id}`)}
-                className="flex w-full items-center justify-between rounded-2xl bg-white p-3 text-left text-sm shadow-sm ring-1 ring-black/5"
+                className="flex w-full items-center justify-between rounded-2xl bg-white p-3 text-left text-sm font-medium shadow-card"
               >
                 <span>{longDate(r.date)}</span>
                 <StatusBadge status={r.status} />

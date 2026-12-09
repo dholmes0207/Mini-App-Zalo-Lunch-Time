@@ -79,7 +79,7 @@ export function AnnounceCard({ round }: { round: Round }) {
     <Card className="space-y-2">
       <div>
         <p className="font-semibold">Thông báo cho nhóm</p>
-        <p className="text-xs text-gray-500">Bấm Chia sẻ rồi chọn nhóm Zalo của team. Mục đang đến giờ được tô màu.</p>
+        <p className="text-xs text-ink-soft">Bấm Chia sẻ rồi chọn nhóm Zalo của team. Mục đang đến giờ được tô màu.</p>
       </div>
       {items.map((a) => {
         const now = a.for.includes(round.status);
@@ -87,7 +87,7 @@ export function AnnounceCard({ round }: { round: Round }) {
           <div key={a.key} className={`flex items-center gap-2 rounded-xl p-2 ${now ? "bg-orange-50 ring-1 ring-orange-200" : ""}`}>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{a.label}</p>
-              <p className="text-xs text-gray-500">{a.when}</p>
+              <p className="text-xs text-ink-soft">{a.when}</p>
             </div>
             <Button size="small" variant={now ? "primary" : "secondary"} disabled={!summary} onClick={() => share(a.text())}>
               Chia sẻ
@@ -106,7 +106,7 @@ export function AnnounceCard({ round }: { round: Round }) {
       <div className={`flex items-center gap-2 rounded-xl p-2 ${round.status === "locked" && Date.now() >= Date.parse(round.remindFromAt) ? "bg-orange-50 ring-1 ring-orange-200" : ""}`}>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Nhắc ai chưa gửi voucher</p>
-          <p className="text-xs text-gray-500">từ {t.remindFromTime} · danh sách tên ở trang Voucher</p>
+          <p className="text-xs text-ink-soft">từ {t.remindFromTime} · danh sách tên ở trang Voucher</p>
         </div>
         <Button size="small" variant="secondary" onClick={() => navigate(`/admin/vouchers/${round.id}`)}>
           Mở

@@ -39,12 +39,12 @@ function EditPayment({ p, onClose, onSaved }: { p: Payment; onClose: () => void;
             ⚠️ {FLAG_LABEL[f]}
           </p>
         ))}
-        {p.ocrRestaurantName && <p className="text-xs text-gray-500">Quán đọc được: {p.ocrRestaurantName}</p>}
+        {p.ocrRestaurantName && <p className="text-xs text-ink-soft">Quán đọc được: {p.ocrRestaurantName}</p>}
         {p.type === "voucher" ? (
           <>
             <div className="grid grid-cols-2 gap-2">
               {[50000, 10000].map((d) => (
-                <button key={d} onClick={() => setDenom(d)} className={`rounded-xl border py-2 ${denom === d ? "border-[#F0582A] text-[#F0582A]" : ""}`}>
+                <button key={d} onClick={() => setDenom(d)} className={`rounded-xl border py-2 ${denom === d ? "border-brand-500 text-brand-500" : ""}`}>
                   {vnd(d)}
                 </button>
               ))}
@@ -144,7 +144,7 @@ export default function VouchersPage() {
   const finalized = data?.status === "finalized";
 
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title="Theo dõi voucher" />
       {confirmDialog}
       {editing && <EditPayment p={editing} onClose={() => setEditing(null)} onSaved={reload} />}
@@ -161,13 +161,13 @@ export default function VouchersPage() {
               <div className="grid grid-cols-4 gap-2 text-center text-xs">
                 {[
                   ["Đơn", data.counts.orders, ""],
-                  ["Chưa gửi", data.counts.none, "text-gray-700"],
+                  ["Chưa gửi", data.counts.none, "text-ink"],
                   ["Thiếu", data.counts.short, "text-red-600"],
                   ["Đủ", data.counts.done, "text-green-700"],
                 ].map(([l, n, c]) => (
-                  <div key={l as string} className="rounded-lg bg-gray-50 p-2">
+                  <div key={l as string} className="rounded-lg bg-cream p-2">
                     <p className={`text-lg font-bold ${c}`}>{n}</p>
-                    <p className="text-gray-500">{l}</p>
+                    <p className="text-ink-soft">{l}</p>
                   </div>
                 ))}
               </div>
@@ -186,13 +186,13 @@ export default function VouchersPage() {
                   </Button>
                 </div>
               ) : (
-                <p className="text-center text-sm text-gray-600">Mọi người đã gửi đủ 🎉</p>
+                <p className="text-center text-sm text-ink-soft">Mọi người đã gửi đủ 🎉</p>
               )}
               <div className="flex items-center justify-between border-t pt-3">
                 <span className="text-sm">{finalized ? "Đã chốt – ảnh bị khoá" : "Chốt ngày (khoá gửi / xoá ảnh)"}</span>
                 <Toggle checked={finalized} onChange={finalize} />
               </div>
-              <button className="text-xs text-gray-500 underline" onClick={() => navigate(`/admin/summary/${roundId}`)}>
+              <button className="text-xs text-ink-soft underline" onClick={() => navigate(`/admin/summary/${roundId}`)}>
                 Xem tổng hợp đơn
               </button>
             </Card>
@@ -205,7 +205,7 @@ export default function VouchersPage() {
                   ["flagged", "Cần xem"],
                 ] as [Filter, string][]
               ).map(([k, l]) => (
-                <button key={k} onClick={() => setFilter(k)} className={`rounded-lg py-1.5 ${filter === k ? "bg-white font-medium shadow" : "text-gray-500"}`}>
+                <button key={k} onClick={() => setFilter(k)} className={`rounded-lg py-1.5 ${filter === k ? "bg-white font-medium shadow" : "text-ink-soft"}`}>
                   {l}
                 </button>
               ))}
@@ -220,7 +220,7 @@ export default function VouchersPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-lg font-semibold">{r.restaurantName}</p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-ink-soft">
                         {r.orderCount} đơn · {vnd(r.orderTotal)} · {r.notDone} chưa đủ
                       </p>
                     </div>
@@ -231,7 +231,7 @@ export default function VouchersPage() {
                     </span>
                     <Toggle checked={!!r.closedAt} disabled={finalized} onChange={(v: boolean) => closeRestaurant(r.restaurantId, r.restaurantName, v)} />
                   </div>
-                  <pre className="whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-xs">{r.text}</pre>
+                  <pre className="whitespace-pre-wrap rounded-lg bg-cream p-2 text-xs">{r.text}</pre>
                   <div className="grid grid-cols-2 gap-2">
                     <Button size="small" onClick={() => share(r.text)}>
                       Chia sẻ
@@ -252,18 +252,18 @@ export default function VouchersPage() {
                         <span className="font-medium">{o.userName}</span>
                         <PayChip status={o.status} diff={o.status === "none" ? -o.total : o.diff} />
                       </div>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-ink-soft">
                         Đơn {vnd(o.total)} · đã gửi {vnd(o.paid)}
                       </p>
                       <PaymentList payments={o.payments} onEdit={setEditing} onDelete={finalized || r.closedAt ? undefined : remove} />
                       {!finalized && !r.closedAt && (
-                        <button className="text-xs font-medium text-[#F0582A]" onClick={() => navigate(`/pay/${o.orderId}`)}>
+                        <button className="text-xs font-medium text-brand-500" onClick={() => navigate(`/pay/${o.orderId}`)}>
                           + Thêm ảnh cho đơn này
                         </button>
                       )}
                     </div>
                   ))}
-                  {orders.length === 0 && <p className="text-sm text-gray-500">Không có đơn nào trong bộ lọc này.</p>}
+                  {orders.length === 0 && <p className="text-sm text-ink-soft">Không có đơn nào trong bộ lọc này.</p>}
                 </Card>
               );
             })}

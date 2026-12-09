@@ -75,7 +75,7 @@ export default function RoundEditPage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title={round ? "Sửa đợt đặt cơm" : "Tạo đợt đặt cơm"} />
       {confirmDialog}
       <div className="space-y-4 p-4">
@@ -91,7 +91,7 @@ export default function RoundEditPage() {
             <Card className="space-y-2">
               <p className="text-sm font-medium">Quán mở bán ({selected.length})</p>
               {options.length === 0 && (
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-ink-soft">
                   Chưa có quán nào.{" "}
                   <button className="underline" onClick={() => navigate("/admin/restaurants")}>
                     Thêm quán
@@ -99,15 +99,15 @@ export default function RoundEditPage() {
                 </p>
               )}
               {options.map((r) => (
-                <label key={r.id} className="flex items-center gap-3 rounded-xl p-2 active:bg-gray-50">
+                <label key={r.id} className="flex items-center gap-3 rounded-xl p-2 active:bg-cream">
                   <input
                     type="checkbox"
-                    className="h-5 w-5 accent-[#F0582A]"
+                    className="h-5 w-5 accent-brand-500"
                     checked={selected.includes(r.id)}
                     onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))}
                   />
                   <span>
-                    {r.name} <span className="text-xs text-gray-500">({r.menu.filter((m) => m.isActive).length} món)</span>
+                    {r.name} <span className="text-xs text-ink-soft">({r.menu.filter((m) => m.isActive).length} món)</span>
                   </span>
                 </label>
               ))}

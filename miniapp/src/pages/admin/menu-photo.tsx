@@ -127,7 +127,7 @@ export default function MenuPhotoPage() {
   const editRow = rows.find((r) => r.key === editing);
 
   return (
-    <Page className="has-header bg-gray-50 pb-40">
+    <Page className="has-header bg-cream pb-40">
       <Header title="Thực đơn từ ảnh" />
       <div className="space-y-4 p-4">
         {loading && !restaurant && <Loading />}
@@ -136,11 +136,11 @@ export default function MenuPhotoPage() {
           <>
             <Card className="space-y-3">
               <p className="font-semibold">{restaurant.name}</p>
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-ink-soft">
                 Chụp hoặc chọn ảnh menu của quán. AI sẽ đọc tên món, giá và vị trí ảnh từng món. Menu nhiều trang thì thêm từng ảnh một.
               </p>
               <ImagePickButtons label={pages.length ? "+ Thêm ảnh trang tiếp" : "Chọn / chụp ảnh menu"} onBlob={readMenu} busy={!!busy} />
-              {busy && <p className="text-sm text-gray-600">{busy}</p>}
+              {busy && <p className="text-sm text-ink-soft">{busy}</p>}
               {readError && <p className="text-sm text-red-600">{readError}</p>}
               {pages.length > 0 && (
                 <div className="flex gap-2 overflow-x-auto">
@@ -152,7 +152,7 @@ export default function MenuPhotoPage() {
             </Card>
 
             {rows.length > 0 && (
-              <p className="px-1 text-xs text-gray-500">
+              <p className="px-1 text-xs text-ink-soft">
                 Kiểm tra tên & giá, bỏ chọn món không cần. Chạm ảnh để chỉnh khung cắt. Món trùng tên với món đang có sẽ được cập nhật giá.
               </p>
             )}
@@ -164,13 +164,13 @@ export default function MenuPhotoPage() {
               return (
                 <Card key={r.key} className={`space-y-2 ${r.include ? "" : "opacity-50"}`}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-500">
+                    <span className="text-xs text-ink-soft">
                       Trang {r.page + 1} · {isUpdate ? "cập nhật món đang có" : "món mới"}
                     </span>
                     <Toggle checked={r.include} onChange={(v) => setRow(r.key, { include: v })} />
                   </div>
                   <div className="flex gap-3">
-                    <button className="flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-lg bg-gray-100 text-xs text-gray-500" onClick={() => setEditing(r.key)}>
+                    <button className="flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-lg bg-gray-100 text-xs text-ink-soft" onClick={() => setEditing(r.key)}>
                       {r.box && page ? <CropThumb img={page.img} box={r.box} /> : "+ Ảnh món"}
                     </button>
                     <div className="min-w-0 flex-1 space-y-2">
@@ -182,10 +182,10 @@ export default function MenuPhotoPage() {
                         placeholder="Giá (vd 45000 hoặc 45k)"
                         onChange={(e) => setRow(r.key, { price: e.target.value })}
                       />
-                      {price !== null && <p className="text-xs text-gray-500">{vnd(price)}</p>}
+                      {price !== null && <p className="text-xs text-ink-soft">{vnd(price)}</p>}
                     </div>
                   </div>
-                  {r.description && <p className="text-xs text-gray-500">{r.description}</p>}
+                  {r.description && <p className="text-xs text-ink-soft">{r.description}</p>}
                 </Card>
               );
             })}

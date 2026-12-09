@@ -36,7 +36,7 @@ function RestaurantQr({ qr, prefer }: { qr: OrderPayments["restaurantQr"]; prefe
       {available.length > 1 && (
         <div className="grid grid-cols-2 gap-2 rounded-xl bg-gray-100 p-1 text-sm">
           {available.map((k) => (
-            <button key={k} onClick={() => setTab(k)} className={`rounded-lg py-2 font-medium ${shown === k ? "bg-white shadow" : "text-gray-500"}`}>
+            <button key={k} onClick={() => setTab(k)} className={`rounded-lg py-2 font-medium ${shown === k ? "bg-white shadow" : "text-ink-soft"}`}>
               {k === "voucher" ? "QR áp voucher" : "QR chuyển khoản"}
             </button>
           ))}
@@ -180,7 +180,7 @@ export default function PayPage() {
   const setD = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
 
   return (
-    <Page className="has-header bg-gray-50 pb-16">
+    <Page className="has-header bg-cream pb-16">
       <Header title="Gửi voucher" />
       {confirmDialog}
       <div className="space-y-4 p-4">
@@ -198,24 +198,24 @@ export default function PayPage() {
                 <span className="font-semibold">{data.order.restaurantName}</span>
                 <PayChip status={pay.status} diff={pay.diff} />
               </div>
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-ink-soft">
                 {data.order.items.map((i) => `${i.name} x${i.quantity}`).join(", ")}
               </p>
               <div className="grid grid-cols-3 gap-2 text-center text-sm">
-                <div className="rounded-lg bg-gray-50 p-2">
-                  <p className="text-xs text-gray-500">Đơn</p>
+                <div className="rounded-lg bg-cream p-2">
+                  <p className="text-xs text-ink-soft">Đơn</p>
                   <p className="font-semibold">{vnd(pay.total)}</p>
                 </div>
-                <div className="rounded-lg bg-gray-50 p-2">
-                  <p className="text-xs text-gray-500">Đã gửi</p>
+                <div className="rounded-lg bg-cream p-2">
+                  <p className="text-xs text-ink-soft">Đã gửi</p>
                   <p className="font-semibold">{vnd(pay.paid)}</p>
                 </div>
-                <div className="rounded-lg bg-gray-50 p-2">
-                  <p className="text-xs text-gray-500">{pay.diff < 0 ? "Còn thiếu" : "Thừa"}</p>
+                <div className="rounded-lg bg-cream p-2">
+                  <p className="text-xs text-ink-soft">{pay.diff < 0 ? "Còn thiếu" : "Thừa"}</p>
                   <p className={`font-semibold ${pay.diff < 0 ? "text-red-600" : ""}`}>{vnd(Math.abs(pay.diff))}</p>
                 </div>
               </div>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-ink-soft">
                 Hạn gửi {round!.times.voucherDeadlineTime}. Phần thừa không được hoàn lại.
               </p>
             </Card>
@@ -223,7 +223,7 @@ export default function PayPage() {
             {data.restaurantQr && <RestaurantQr qr={data.restaurantQr} prefer={draft?.type ?? kind} />}
 
             {!canSubmit && (
-              <div className="rounded-xl bg-gray-100 p-3 text-sm text-gray-700">
+              <div className="rounded-xl bg-gray-100 p-3 text-sm text-ink">
                 {closed
                   ? "Admin đã chốt voucher quán này, không gửi / xoá thêm được."
                   : round!.status === "finalized" ? "Admin đã chốt ngày, không gửi thêm được." : `Gửi voucher sau khi khoá đơn (${round!.times.hardCloseTime}).`}
@@ -237,13 +237,13 @@ export default function PayPage() {
                     <button
                       key={k}
                       onClick={() => setKind(k)}
-                      className={`rounded-lg py-2 font-medium ${kind === k ? "bg-white shadow" : "text-gray-500"}`}
+                      className={`rounded-lg py-2 font-medium ${kind === k ? "bg-white shadow" : "text-ink-soft"}`}
                     >
                       {k === "voucher" ? "Ảnh voucher" : "Ảnh chuyển khoản"}
                     </button>
                   ))}
                 </div>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-ink-soft">
                   {kind === "voucher"
                     ? 'Chụp màn hình "Áp dụng voucher thành công". App sẽ tự đọc mã, mệnh giá, số lượt, quán và ngày.'
                     : "Chuyển khoản phần thiếu cho quán rồi gửi ảnh xác nhận chuyển khoản."}
@@ -251,7 +251,7 @@ export default function PayPage() {
                 <Button fullWidth onClick={pickWithZalo} loading={!!busy} disabled={!!busy}>
                   Chọn / chụp ảnh
                 </Button>
-                <button className="w-full text-center text-sm text-gray-600 underline" onClick={() => fileInput.current?.click()}>
+                <button className="w-full text-center text-sm text-ink-soft underline" onClick={() => fileInput.current?.click()}>
                   Chọn ảnh từ thư viện
                 </button>
                 <input
@@ -265,7 +265,7 @@ export default function PayPage() {
                     if (f) handleBlob(f);
                   }}
                 />
-                {busy && <p className="text-center text-sm text-gray-600">{busy}</p>}
+                {busy && <p className="text-center text-sm text-ink-soft">{busy}</p>}
                 {pickError && <p className="text-sm text-red-600">{pickError}</p>}
               </Card>
             )}
@@ -274,7 +274,7 @@ export default function PayPage() {
               <Card className="space-y-3">
                 <div className="flex gap-3">
                   <img src={draft.preview} alt="" className="h-40 w-28 shrink-0 rounded-lg object-cover ring-1 ring-black/10" />
-                  <div className="text-sm text-gray-600">
+                  <div className="text-sm text-ink-soft">
                     {busy ? <p>{busy}</p> : <p>Kiểm tra lại thông tin bên dưới rồi bấm Gửi.</p>}
                   </div>
                 </div>
@@ -287,7 +287,7 @@ export default function PayPage() {
                           <button
                             key={d}
                             onClick={() => setD({ denomination: d })}
-                            className={`rounded-xl border py-2.5 font-semibold ${draft.denomination === d ? "border-[#F0582A] bg-orange-50 text-[#F0582A]" : "border-gray-300"}`}
+                            className={`rounded-xl border py-2.5 font-semibold ${draft.denomination === d ? "border-brand-500 bg-orange-50 text-brand-500" : "border-gray-300"}`}
                           >
                             {vnd(d)}
                           </button>
@@ -295,7 +295,7 @@ export default function PayPage() {
                       </div>
                     </Field>
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700">Số lượt sử dụng</span>
+                      <span className="text-sm font-medium text-ink">Số lượt sử dụng</span>
                       <Stepper value={draft.usesCount} onChange={(v) => setD({ usesCount: Math.max(1, v) })} max={20} />
                     </div>
                     <p className="text-right text-sm">

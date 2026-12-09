@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createShortcut, openShareSheet } from "zmp-sdk";
-import { Avatar, Button, Header, Page, useSnackbar } from "zmp-ui";
+import { Avatar, Button, Page, useSnackbar } from "zmp-ui";
 
 import { Card, Field, inputCls } from "@/components/ui";
 import { ZaloProfileCard } from "@/components/zalo-profile";
@@ -57,15 +57,25 @@ export default function MePage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-24">
-      <Header title="Tài khoản" showBackIcon={false} />
-      <div className="space-y-4 p-4">
-        <Card className="flex items-center gap-3">
-          <Avatar src={me?.avatarUrl ?? undefined}>{me?.name?.[0]}</Avatar>
-          <div>
-            <p className="font-semibold">{me?.name}</p>
-            <p className="text-xs text-gray-500">
-              {me?.role === "admin" ? "Admin" : "Thành viên"} · Zalo: {me?.zaloName ?? "chưa cho phép xem tên"}
+    <Page className="bg-cream pb-28">
+      <header className="safe-top relative overflow-hidden rounded-b-[32px] bg-gradient-to-br from-brand-600 via-brand-500 to-[#F8934A] px-5 pb-16 text-white">
+        <span className="pointer-events-none absolute -right-10 -top-6 h-44 w-44 rounded-full bg-white/10" />
+        <div className="flex h-11 items-center pr-24 text-sm font-bold opacity-95">Tài khoản</div>
+      </header>
+      <div className="relative -mt-12 space-y-4 px-4">
+        <Card className="flex items-center gap-4">
+          <span className="rounded-full ring-4 ring-brand-50">
+            <Avatar size={56} src={me?.avatarUrl ?? undefined}>
+              {me?.name?.[0]}
+            </Avatar>
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-lg font-extrabold">{me?.name}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
+              <span className={`rounded-full px-2 py-0.5 font-semibold ${me?.role === "admin" ? "bg-brand-50 text-brand-700" : "bg-[#F1ECE7] text-ink-soft"}`}>
+                {me?.role === "admin" ? "Admin" : "Thành viên"}
+              </span>
+              <span className="truncate">Zalo: {me?.zaloName ?? "chưa cho phép xem tên"}</span>
             </p>
           </div>
         </Card>
@@ -84,7 +94,7 @@ export default function MePage() {
         {LAUNCH_SHORTCUTS_ENABLED && (
         <Card className="space-y-2">
           <p className="font-medium">Mở app nhanh, không cần quét mã</p>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-ink-soft">
             Thêm biểu tượng app ra màn hình điện thoại, hoặc gửi thẻ app vào nhóm Zalo (ghim tin nhắn đó lại để mọi người bấm vào là mở).
           </p>
           <Button fullWidth variant="secondary" onClick={addShortcut}>
@@ -101,7 +111,7 @@ export default function MePage() {
         {devUser && (
           <Card className="space-y-2 border border-dashed border-amber-400">
             <p className="text-sm font-semibold text-amber-700">Chế độ thử trên trình duyệt</p>
-            <p className="text-xs text-gray-600">Đổi người dùng giả lập để thử nhiều tài khoản.</p>
+            <p className="text-xs text-ink-soft">Đổi người dùng giả lập để thử nhiều tài khoản.</p>
             <div className="flex gap-2">
               {["admin", "nam", "lan", "huy"].map((u) => (
                 <Button

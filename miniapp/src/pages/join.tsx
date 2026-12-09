@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Header, Page } from "zmp-ui";
+import { Button, Page } from "zmp-ui";
 
 import { Card, inputCls } from "@/components/ui";
 import { post } from "@/lib/api";
@@ -31,18 +31,21 @@ export default function JoinPage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50">
-      <Header title={APP_NAME} showBackIcon={false} />
-      <div className="space-y-4 p-4 pt-8">
-        <div className="space-y-1 text-center">
-          <p className="text-4xl">🍱</p>
-          <h1 className="text-xl font-bold">Vào nhóm đặt cơm</h1>
-          <p className="text-sm text-gray-600">
-            {APP_NAME} là ứng dụng đặt cơm trưa và gửi voucher cho quán dành riêng cho thành viên nhóm, do {OPERATOR} vận hành. Nhập mã nhóm do
-            admin nhóm cung cấp để bắt đầu.
-          </p>
-        </div>
+    <Page className="bg-cream">
+      <header className="safe-top relative overflow-hidden rounded-b-[36px] bg-gradient-to-br from-brand-600 via-brand-500 to-[#F8934A] px-6 pb-20 text-center text-white">
+        <span className="pointer-events-none absolute -left-12 top-10 h-40 w-40 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute -right-10 -bottom-10 h-44 w-44 rounded-full bg-white/10" />
+        <div className="h-11" />
+        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-white/95 text-5xl shadow-lift">🍱</div>
+        <h1 className="mt-4 text-2xl font-extrabold">Vào nhóm đặt cơm</h1>
+        <p className="mt-1 text-sm text-white/85">{APP_NAME}</p>
+      </header>
+      <div className="relative -mt-12 space-y-4 px-4 pb-8">
         <Card className="space-y-3">
+          <p className="text-center text-sm text-ink-soft">
+            Ứng dụng đặt cơm trưa và gửi voucher cho quán, dành riêng cho thành viên nhóm, do {OPERATOR} vận hành. Nhập mã nhóm do admin nhóm cung
+            cấp để bắt đầu.
+          </p>
           <input
             className={`${inputCls} text-center text-lg uppercase tracking-widest`}
             value={code}
@@ -56,7 +59,7 @@ export default function JoinPage() {
           <Button fullWidth loading={busy} disabled={!code.trim() || busy} onClick={join}>
             Vào nhóm
           </Button>
-          <p className="text-center text-xs text-gray-500">
+          <p className="text-center text-xs text-ink-soft">
             Chưa có mã? Nhờ admin gửi mã, hoặc báo admin duyệt tài khoản “{me?.name}” trong mục Thành viên rồi bấm{" "}
             <button className="underline" onClick={reload}>
               kiểm tra lại

@@ -14,10 +14,10 @@ export default function PayHelpPage() {
   for (const o of (data ?? []).filter((x) => !x.closed)) groups.set(o.restaurantName, [...(groups.get(o.restaurantName) ?? []), o]);
 
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title="Gửi voucher hộ" />
       <div className="space-y-4 p-4">
-        <p className="text-sm text-gray-600">Chọn người bạn muốn gửi voucher hộ. Voucher phải dùng đúng quán của đơn đó.</p>
+        <p className="text-sm text-ink-soft">Chọn người bạn muốn gửi voucher hộ. Voucher phải dùng đúng quán của đơn đó.</p>
         {loading && !data && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}
         {data?.length === 0 && <Empty>Chưa có đơn nào.</Empty>}

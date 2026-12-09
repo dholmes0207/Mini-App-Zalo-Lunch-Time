@@ -47,7 +47,7 @@ export function ZaloProfileCard({ dismissible = false }: { dismissible?: boolean
   return (
     <Card className="space-y-2">
       <p className="font-medium">{me.zaloName ? "Tên & ảnh Zalo" : "Dùng tên & ảnh Zalo của bạn?"}</p>
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-ink-soft">
         Để quán và admin biết đơn nào của ai, app có thể lấy tên và ảnh đại diện Zalo của bạn. Không bắt buộc: nếu từ chối, bạn vẫn dùng mọi chức
         năng và có thể tự đặt tên hiển thị.
       </p>

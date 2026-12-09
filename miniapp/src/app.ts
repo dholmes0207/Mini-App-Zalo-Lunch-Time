@@ -1,3 +1,10 @@
+// Brand font (Vietnamese glyphs). index.html is not uploaded to Zalo, so the stylesheet is injected here;
+// until it loads (or if it can't), the system font is used.
+const font = document.createElement("link");
+font.rel = "stylesheet";
+font.href = "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap";
+document.head.appendChild(font);
+
 // ZaUI stylesheet
 import "zmp-ui/zaui.css";
 // Tailwind stylesheet

@@ -1,12 +1,53 @@
-.page {
-  padding: 16px 16px 96px 16px;
+/* Theme: retint zmp-ui (blue by default) to the brand orange so buttons, tabs, switches match. */
+:root {
+  --brand: #f0582a;
+  --brand-600: #d9461a;
+  --cream: #fbf6f1;
+  --ink: #24170f;
+
+  --zaui-light-color-primary: var(--brand);
+  --zaui-light-text-color: var(--ink);
+  --zaui-light-button-primary-background-pressed: var(--brand-600);
+  --zaui-light-button-secondary-background: #fff3ec;
+  --zaui-light-button-secondary-background-pressed: #ffe2d2;
+  --zaui-light-button-secondary-text: var(--brand-600);
+  --zaui-light-button-secondary-icon: var(--brand-600);
+  --zaui-light-button-tertiary-background-pressed: #fff3ec;
+  --zaui-light-button-tertiary-text: var(--brand-600);
+  --zaui-light-button-tertiary-icon: var(--brand-600);
+  --zaui-light-checkbox-checked-background: var(--brand);
+  --zaui-light-bottom-navigation-active-color: var(--brand);
+  --zaui-light-bottom-navigation-color: #a2958b;
+  --zaui-light-bottom-navigation-divider-color: #f0e6de;
+  --zaui-light-header-color: var(--ink);
+  --zaui-light-header-divider: #f0e6de;
+  --zaui-light-spinner-dot-color: var(--brand);
 }
 
-.section-container {
-  padding: 16px;
-  background: #ffffff;
-  border-radius: 8px;
-  margin-bottom: 24px;
+html,
+body {
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--cream);
+  -webkit-font-smoothing: antialiased;
+}
+
+.zaui-btn {
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.zaui-header-title {
+  font-family: inherit;
+  font-weight: 700;
+}
+.zaui-bottom-navigation-item-label {
+  font-family: inherit;
+  font-weight: 600;
+}
+
+.page {
+  padding: 16px 16px 96px 16px;
 }
 
 .zaui-list-item {
@@ -16,4 +57,13 @@
 /* ZaUI <Header> is position:fixed (44px + status bar). Push page content below it. */
 .has-header {
   padding-top: calc(var(--zaui-safe-area-inset-top, 0px) + 44px);
+}
+
+/* Pages with their own hero instead of <Header>: start below the status bar. */
+.safe-top {
+  padding-top: var(--zaui-safe-area-inset-top, env(safe-area-inset-top, 0px));
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
 }

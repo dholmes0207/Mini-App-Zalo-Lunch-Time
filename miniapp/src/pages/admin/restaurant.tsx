@@ -55,7 +55,7 @@ function QrSlot({ restaurantId, kind, title, hint, url, onChanged }: {
     <div className="space-y-2 border-t pt-3 first:border-t-0 first:pt-0">
       {confirmDialog}
       <p className="text-sm font-medium">{title}</p>
-      <p className="text-xs text-gray-500">{hint}</p>
+      <p className="text-xs text-ink-soft">{hint}</p>
       {url && (
         <div className="flex items-end gap-3">
           <img src={fileUrl(url)} alt={title} className="h-28 w-28 rounded-lg object-contain ring-1 ring-black/10" onClick={() => setZoom(true)} />
@@ -141,8 +141,8 @@ function MenuRow({ item, onChanged }: { item: MenuItem; onChanged: () => void })
       <button className="flex min-w-0 items-center gap-3 text-left" onClick={() => setEditing(true)}>
         {item.imageUrl && <img src={fileUrl(item.imageUrl)} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />}
         <span className="min-w-0">
-        <p className={`font-medium ${item.isActive ? "" : "text-gray-400 line-through"}`}>{item.name}</p>
-        <p className="text-sm text-gray-600">{vnd(item.price)}</p>
+        <p className={`font-medium ${item.isActive ? "" : "text-ink-faint line-through"}`}>{item.name}</p>
+        <p className="text-sm text-ink-soft">{vnd(item.price)}</p>
         </span>
       </button>
       <Toggle checked={item.isActive} onChange={(v) => call(() => patch(`/api/admin/menu-items/${item.id}`, { isActive: v }))} />
@@ -199,7 +199,7 @@ export default function RestaurantPage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title={data?.name ?? "Quán"} />
       <div className="space-y-4 p-4">
         {loading && !data && <Loading />}
@@ -253,7 +253,7 @@ export default function RestaurantPage() {
               <Button size="small" variant="secondary" fullWidth className="my-2" onClick={() => navigate(`/admin/restaurants/${data.id}/menu-photo`)}>
                 📷 Tạo / cập nhật thực đơn từ ảnh menu
               </Button>
-              <p className="text-xs text-gray-500">Chạm vào món để sửa. Gạt công tắc để ẩn/hiện món.</p>
+              <p className="text-xs text-ink-soft">Chạm vào món để sửa. Gạt công tắc để ẩn/hiện món.</p>
               <ul className="divide-y">
                 {data.menu.map((m) => (
                   <MenuRow key={m.id} item={m} onChanged={reload} />

@@ -1,36 +1,81 @@
 import { useEffect } from "react";
-import { Button, Header, Icon, Page, useNavigate, useSnackbar } from "zmp-ui";
+import { Button, Page, useNavigate, useSnackbar } from "zmp-ui";
 
 import { useConfirm } from "@/components/confirm";
 import { PayChip } from "@/components/payments";
 import { ZaloProfileCard } from "@/components/zalo-profile";
-import { Card, Empty, ErrorBox, Loading, StatusBadge, useLoad, useNow } from "@/components/ui";
-import { del, get } from "@/lib/api";
-import { hhmm, longDate, untilText, vnd } from "@/lib/format";
+import { Card, Chevron, Empty, ErrorBox, Loading, SectionTitle, StatusBadge, Thumb, useLoad, useNow } from "@/components/ui";
+import { del, fileUrl, get } from "@/lib/api";
+import { hhmm, longDate, untilText, vnd, vnToday } from "@/lib/format";
 import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 import type { Order, Round, Today } from "@/lib/types";
 
 const MAX_RESTAURANTS = 2;
 
+/** Today's round: status, a timeline open → chốt → khoá with "now" on it, and what's left. */
 function RoundInfo({ round, now }: { round: Round; now: number }) {
   const t = round.times;
   let line = "";
   if (round.status === "scheduled") line = `Mở nhận đơn sau ${untilText(round.openAt, now)}`;
   if (round.status === "open") line = `Còn ${untilText(round.softCloseAt, now)} để đặt`;
-  if (round.status === "late") line = `Đang gia hạn, còn ${untilText(round.hardCloseAt, now)} (đơn sẽ bị đánh dấu muộn)`;
+  if (round.status === "late") line = `Gia hạn: còn ${untilText(round.hardCloseAt, now)} (đơn bị đánh dấu muộn)`;
   if (round.status === "locked") line = `Đã khoá đơn lúc ${t.hardCloseTime}`;
   if (round.status === "finalized") line = "Admin đã chốt ngày";
+
+  const start = Date.parse(round.openAt);
+  const soft = Date.parse(round.softCloseAt);
+  const end = Date.parse(round.hardCloseAt);
+  const pct = (x: number) => Math.min(100, Math.max(0, ((x - start) / Math.max(1, end - start)) * 100));
+  const nowPct = pct(now);
+  const softPct = pct(soft);
+  const live = round.status === "open" || round.status === "late";
+  // labels would overlap when "chốt" sits near either end of the bar
+  const crowded = softPct > 78 || softPct < 22;
+
   return (
-    <Card className="space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="font-semibold">{longDate(round.date)}</span>
+    <Card className="space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-faint">Đợt hôm nay</p>
+          <p className={`mt-0.5 text-lg font-extrabold leading-tight ${live ? "text-brand-600" : "text-ink"}`}>{line}</p>
+        </div>
         <StatusBadge status={round.status} />
       </div>
-      <p className="text-sm text-gray-600">
-        Nhận đơn {t.openTime} – {t.softCloseTime} (gia hạn tới {t.hardCloseTime})
-      </p>
-      <p className="text-sm font-medium text-[#F0582A]">{line}</p>
+      <div>
+        <div className="relative h-2 rounded-full bg-[#F1ECE7]">
+          <div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-brand-200 to-brand-500" style={{ width: `${nowPct}%` }} />
+          <div className="absolute -top-1 h-4 w-0.5 rounded bg-ink/30" style={{ left: `${softPct}%` }} />
+          {live && (
+            <div
+              className="absolute -top-1.5 h-5 w-5 -translate-x-1/2 rounded-full border-[3px] border-white bg-brand-500 shadow-lift"
+              style={{ left: `${nowPct}%` }}
+            />
+          )}
+        </div>
+        <div className="relative mt-2 h-8 text-[11px] text-ink-soft">
+          <span className="absolute left-0">
+            <b className="tabular block text-xs text-ink">{t.openTime}</b>Mở đơn
+          </span>
+          {crowded ? (
+            <span className="absolute right-0 text-right">
+              <b className="tabular block text-xs text-ink">
+                {t.softCloseTime} · {t.hardCloseTime}
+              </b>
+              Chốt · Khoá
+            </span>
+          ) : (
+            <>
+              <span className="absolute -translate-x-1/2 text-center" style={{ left: `${softPct}%` }}>
+                <b className="tabular block text-xs text-ink">{t.softCloseTime}</b>Chốt
+              </span>
+              <span className="absolute right-0 text-right">
+                <b className="tabular block text-xs text-ink">{t.hardCloseTime}</b>Khoá
+              </span>
+            </>
+          )}
+        </div>
+      </div>
     </Card>
   );
 }
@@ -51,32 +96,38 @@ function OrderCard({
   onPay: () => void;
 }) {
   return (
-    <Card className="space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="font-semibold">{order.restaurantName}</span>
-        {order.isLate && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Muộn</span>}
+    <Card className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 font-bold">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-sm">🧾</span>
+          {order.restaurantName}
+        </span>
+        {order.isLate && <span className="rounded-full bg-[#FFF0C2] px-2 py-0.5 text-xs font-semibold text-[#8A5A00]">Muộn</span>}
       </div>
-      <ul className="space-y-1 text-sm">
+      <ul className="space-y-1.5 text-sm">
         {order.items.map((i) => (
           <li key={i.id} className="flex justify-between gap-3">
             <span>
-              {i.name} <span className="text-gray-500">x{i.quantity}</span>
-              {i.note && <span className="block text-xs text-gray-500">{i.note}</span>}
+              <span className="mr-1.5 inline-block min-w-[1.5rem] rounded-md bg-[#F6F0EB] px-1 text-center text-xs font-bold text-ink-soft">
+                {i.quantity}×
+              </span>
+              {i.name}
+              {i.note && <span className="block pl-8 text-xs text-ink-soft">{i.note}</span>}
             </span>
-            <span className="tabular-nums text-gray-600">{vnd(i.price * i.quantity)}</span>
+            <span className="tabular text-ink-soft">{vnd(i.price * i.quantity)}</span>
           </li>
         ))}
       </ul>
-      {order.note && <p className="text-xs text-gray-500">Ghi chú: {order.note}</p>}
-      <div className="flex items-center justify-between border-t pt-2">
-        <span className="text-sm text-gray-600">Tổng</span>
-        <span className="font-semibold tabular-nums">{vnd(order.totalAmount)}</span>
+      {order.note && <p className="rounded-xl bg-[#F6F0EB] px-3 py-2 text-xs text-ink-soft">📝 {order.note}</p>}
+      <div className="flex items-center justify-between border-t border-dashed border-[#EADFD6] pt-3">
+        <span className="text-sm text-ink-soft">Tổng</span>
+        <span className="tabular text-lg font-extrabold">{vnd(order.totalAmount)}</span>
       </div>
       {showPay && order.payment && (
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 p-2">
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-cream p-2.5">
           <span className="text-sm">
             <PayChip status={order.payment.status} diff={order.payment.diff} />
-            <span className="ml-2 text-xs text-gray-500">{order.payment.payments.length} ảnh</span>
+            <span className="ml-2 text-xs text-ink-soft">{order.payment.payments.length} ảnh</span>
           </span>
           <Button size="small" variant={order.payment.closedAt ? "secondary" : "primary"} onClick={onPay}>
             {order.payment.closedAt ? "Đã chốt · xem" : order.payment.payments.length ? "Xem / gửi thêm" : "Gửi voucher"}
@@ -84,9 +135,9 @@ function OrderCard({
         </div>
       )}
       {canEdit && (
-        <div className="flex gap-2 pt-1">
+        <div className="flex gap-2">
           <Button size="small" variant="secondary" fullWidth onClick={onEdit}>
-            Sửa
+            Sửa đơn
           </Button>
           <Button size="small" variant="tertiary" type="danger" fullWidth onClick={onCancel}>
             Huỷ đơn
@@ -132,13 +183,18 @@ export default function HomePage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-24">
-      <Header title={APP_NAME} showBackIcon={false} />
+    <Page className="bg-cream pb-28">
       {confirmDialog}
-      <div className="space-y-4 p-4">
-        <p className="text-sm text-gray-600">
-          Xin chào <b>{me?.name}</b> 👋
-        </p>
+      <header className="safe-top relative overflow-hidden rounded-b-[32px] bg-gradient-to-br from-brand-600 via-brand-500 to-[#F8934A] px-5 pb-20 text-white">
+        <span className="pointer-events-none absolute -right-10 -top-6 h-44 w-44 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-white/10" />
+        {/* top row leaves room on the right for Zalo's ••• / ✕ capsule */}
+        <div className="flex h-11 items-center pr-24 text-sm font-bold opacity-95">🍱 {APP_NAME}</div>
+        <p className="mt-3 text-sm text-white/85">Xin chào,</p>
+        <p className="truncate text-[26px] font-extrabold leading-tight">{me?.name} 👋</p>
+        <p className="mt-1 text-sm text-white/85">{longDate(data?.date ?? vnToday())} · Hôm nay ăn gì?</p>
+      </header>
+      <div className="relative -mt-14 space-y-4 px-4">
         {!me?.displayName && <ZaloProfileCard dismissible />}
 
         {loading && !data && <Loading />}
@@ -147,7 +203,7 @@ export default function HomePage() {
         {data && !round && (
           <Card>
             <Empty>
-              🍚 Hôm nay chưa có đợt đặt cơm.
+              Hôm nay chưa có đợt đặt cơm.
               {me?.role === "admin" && (
                 <div className="mt-4">
                   <Button size="small" onClick={() => navigate(`/admin/round/${data.date}`)}>
@@ -164,7 +220,7 @@ export default function HomePage() {
             <RoundInfo round={round} now={now} />
 
             {showRemind && (
-              <div className={`rounded-2xl p-4 text-sm ${pastDeadline ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}>
+              <div className={`rounded-2.5xl p-4 text-sm font-medium ${pastDeadline ? "bg-[#FDE2DE] text-[#B4271B]" : "bg-[#FFF0C2] text-[#6B4600]"}`}>
                 ⏰ {pastDeadline ? "Đã quá hạn gửi voucher" : `Nhớ gửi voucher trước ${round.times.voucherDeadlineTime}`}:{" "}
                 {needVoucher.map((o) => o.restaurantName).join(", ")}
               </div>
@@ -172,7 +228,7 @@ export default function HomePage() {
 
             {data!.myOrders.length > 0 && (
               <section className="space-y-2">
-                <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-gray-500">Đơn của tôi</h2>
+                <SectionTitle>Đơn của tôi</SectionTitle>
                 {data!.myOrders.map((o) => (
                   <OrderCard
                     key={o.id}
@@ -194,36 +250,37 @@ export default function HomePage() {
             )}
 
             <section className="space-y-2">
-              <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-gray-500">
-                Quán hôm nay {canOrder && `· tối đa ${MAX_RESTAURANTS} quán`}
-              </h2>
+              <SectionTitle right={canOrder ? `tối đa ${MAX_RESTAURANTS} quán` : undefined}>Quán hôm nay</SectionTitle>
               {data!.restaurants.map((r) => {
                 const ordered = orderedIds.has(r.id);
                 const disabled = !canOrder || (full && !ordered);
+                const photo = r.menu.find((m) => m.imageUrl)?.imageUrl;
+                const cheapest = Math.min(...r.menu.map((m) => m.price), Infinity);
                 return (
                   <button
                     key={r.id}
                     disabled={disabled}
                     onClick={() => navigate(`/order/${r.id}`)}
-                    className="flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-black/5 disabled:opacity-60"
+                    className="flex w-full items-center gap-3 rounded-2.5xl bg-white p-3 text-left shadow-card transition active:scale-[0.98] disabled:opacity-60"
                   >
-                    <span>
-                      <span className="block font-semibold">{r.name}</span>
-                      <span className="text-xs text-gray-500">
-                        {r.menu.length} món · từ {vnd(Math.min(...r.menu.map((m) => m.price), Infinity) || 0)}
+                    <Thumb src={photo ? fileUrl(photo) : null} name={r.name} size={64} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-bold">{r.name}</span>
+                      <span className="mt-0.5 block text-xs text-ink-soft">
+                        {r.menu.length} món{Number.isFinite(cheapest) && <> · từ <b className="text-brand-600">{vnd(cheapest)}</b></>}
                       </span>
+                      {ordered && <span className="mt-1.5 inline-block rounded-full bg-[#DDF3E4] px-2 py-0.5 text-[11px] font-semibold text-[#1F7A45]">✓ Đã đặt</span>}
+                      {!ordered && full && canOrder && <span className="mt-1.5 inline-block text-[11px] text-ink-faint">Đã đủ {MAX_RESTAURANTS} quán</span>}
                     </span>
-                    <span className="flex items-center gap-2 text-sm">
-                      {ordered && <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-800">Đã đặt</span>}
-                      {!ordered && full && canOrder && <span className="text-xs text-gray-500">Đủ {MAX_RESTAURANTS} quán</span>}
-                      <Icon icon="zi-chevron-right" />
+                    <span className={`flex h-9 w-9 items-center justify-center rounded-full ${disabled ? "bg-[#F1ECE7] text-ink-faint" : "bg-brand-50 text-brand-600"}`}>
+                      <Chevron />
                     </span>
                   </button>
                 );
               })}
             </section>
 
-            <p className="text-center text-xs text-gray-400">
+            <p className="pb-2 text-center text-xs text-ink-faint">
               Cập nhật lúc {hhmm(data!.serverTime)} ·{" "}
               <button className="underline" onClick={reload}>
                 Làm mới

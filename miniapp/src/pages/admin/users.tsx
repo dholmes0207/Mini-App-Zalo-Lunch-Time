@@ -31,14 +31,14 @@ function JoinCodeCard({ pending, onChanged }: { pending: number; onChanged: () =
   return (
     <Card className="space-y-2">
       <p className="font-medium">Mã nhóm (đăng nhập cho người mới)</p>
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-ink-soft">
         Người mới mở app phải nhập mã này mới vào được. Không có mã thì họ chờ bạn bấm “Duyệt” bên dưới.
         {pending > 0 && <b className="text-amber-700"> Đang có {pending} người chờ duyệt.</b>}
       </p>
       {data &&
         (code ? (
           <>
-            <p className="rounded-lg bg-gray-50 py-2 text-center font-mono text-2xl tracking-widest">{code}</p>
+            <p className="rounded-lg bg-cream py-2 text-center font-mono text-2xl tracking-widest">{code}</p>
             <div className="grid grid-cols-3 gap-2">
               <Button size="small" onClick={() => share(invite)}>
                 Chia sẻ
@@ -54,7 +54,7 @@ function JoinCodeCard({ pending, onChanged }: { pending: number; onChanged: () =
                 Đổi mã
               </Button>
             </div>
-            <button className="w-full text-center text-xs text-gray-500 underline" onClick={() => set(null)}>
+            <button className="w-full text-center text-xs text-ink-soft underline" onClick={() => set(null)}>
               Tắt mã (chỉ vào được khi admin duyệt)
             </button>
           </>
@@ -118,7 +118,7 @@ export default function UsersPage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title="Thành viên" />
       {confirmDialog}
       <div className="space-y-4 p-4">
@@ -132,7 +132,7 @@ export default function UsersPage() {
         {data && (
           <Card className="space-y-2">
             <p className="font-medium">Đọc ảnh bằng AI</p>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-ink-soft">
               Admin luôn dùng được. Thành viên chỉ dùng AI khi được bật; người chưa bật vẫn đọc ảnh trên điện thoại (chậm hơn, đôi khi phải nhập tay).
             </p>
             <p className="text-sm">
@@ -150,7 +150,7 @@ export default function UsersPage() {
         )}
         {data && (
           <Card>
-            <p className="mb-2 text-sm text-gray-500">{data.length} thành viên</p>
+            <p className="mb-2 text-sm text-ink-soft">{data.length} thành viên</p>
             <ul className="divide-y">
               {data.map((u) => (
                 <li key={u.id} className="flex items-center gap-3 py-3">
@@ -158,8 +158,8 @@ export default function UsersPage() {
                     {u.name[0]}
                   </Avatar>
                   <div className="min-w-0 flex-1">
-                    <p className={`truncate font-medium ${u.status === "blocked" ? "text-gray-400 line-through" : ""}`}>{u.name}</p>
-                    <p className="text-xs text-gray-500">
+                    <p className={`truncate font-medium ${u.status === "blocked" ? "text-ink-faint line-through" : ""}`}>{u.name}</p>
+                    <p className="text-xs text-ink-soft">
                       {u.role === "admin" ? "Admin" : "Thành viên"}
                       {u.status === "blocked" && " · đã khoá"}
                       {u.pending && <b className="text-amber-700"> · chờ vào nhóm</b>}
@@ -170,7 +170,7 @@ export default function UsersPage() {
                         Duyệt vào nhóm
                       </Button>
                     ) : u.role === "admin" ? (
-                      <p className="mt-1 text-xs text-gray-500">AI: luôn được</p>
+                      <p className="mt-1 text-xs text-ink-soft">AI: luôn được</p>
                     ) : (
                       <div className="mt-1">
                         <Toggle checked={u.aiOcrGranted} onChange={(v) => update(u, { aiOcr: v })} label="Đọc ảnh bằng AI" disabled={u.status === "blocked"} />

@@ -101,7 +101,7 @@ export function BoxEditor({
       [pos.includes("n") ? "top" : "bottom"]: -11,
       [pos.includes("w") ? "left" : "right"]: -11,
     };
-    return <span data-handle={pos} className="absolute h-[22px] w-[22px] rounded-full border-2 border-white bg-[#F0582A] shadow" style={style} />;
+    return <span data-handle={pos} className="absolute h-[22px] w-[22px] rounded-full border-2 border-white bg-brand-500 shadow" style={style} />;
   };
 
   // Portal: zmp-ui pages are transformed containers, which would trap `position: fixed`.
@@ -124,7 +124,7 @@ export function BoxEditor({
           <img src={src} alt="" draggable={false} className="block max-h-[calc(100vh-190px)] max-w-full object-contain" />
           <div
             data-box="1"
-            className="absolute border-2 border-[#F0582A] bg-[#F0582A]/10"
+            className="absolute border-2 border-brand-500 bg-brand-500/10"
             style={{
               left: `${box.x / 10}%`,
               top: `${box.y / 10}%`,

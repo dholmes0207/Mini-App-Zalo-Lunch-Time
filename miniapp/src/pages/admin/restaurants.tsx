@@ -41,7 +41,7 @@ export default function RestaurantsPage() {
   };
 
   return (
-    <Page className="has-header bg-gray-50 pb-10">
+    <Page className="has-header bg-cream pb-10">
       <Header title="Quán & thực đơn" />
       <div className="space-y-4 p-4">
         <Card className="space-y-2">
@@ -55,7 +55,7 @@ export default function RestaurantsPage() {
         </Card>
 
         <Card className="space-y-2">
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-ink-soft">
             Thực đơn đã lưu: {seed.restaurants.map((r) => r.name).join(", ")} ({seedItems} món). Nạp lại không tạo trùng, không xoá gì.
           </p>
           <Button size="small" variant="secondary" fullWidth disabled={saving} onClick={importSeed}>
@@ -70,11 +70,11 @@ export default function RestaurantsPage() {
           <button
             key={r.id}
             onClick={() => navigate(`/admin/restaurants/${r.id}`)}
-            className="flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-black/5"
+            className="flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left shadow-card"
           >
             <span>
-              <span className={`block font-semibold ${r.isActive ? "" : "text-gray-400 line-through"}`}>{r.name}</span>
-              <span className="text-xs text-gray-500">
+              <span className={`block font-semibold ${r.isActive ? "" : "text-ink-faint line-through"}`}>{r.name}</span>
+              <span className="text-xs text-ink-soft">
                 {r.menu.filter((m) => m.isActive).length}/{r.menu.length} món đang bán{!r.isActive && " · đang ẩn"}
               </span>
             </span>
