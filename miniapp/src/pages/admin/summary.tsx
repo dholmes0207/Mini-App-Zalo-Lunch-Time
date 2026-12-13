@@ -22,6 +22,9 @@ function RestaurantBlock({
   const { openSnackbar } = useSnackbar();
   const share = useShareText();
   const [open, setOpen] = useState(false);
+  // two ways to share: the team group sees names, the restaurant only gets dishes and notes
+  const [mode, setMode] = useState<"restaurant" | "group">("restaurant");
+  const text = mode === "group" ? s.text : s.textForRestaurant;
   const [addUser, setAddUser] = useState("");
   const ordered = new Set(s.orders.map((o) => o.userId));
 
@@ -56,15 +59,36 @@ function RestaurantBlock({
         </>
       )}
 
+      {s.orders.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 rounded-xl bg-gray-100 p-1 text-sm">
+          {(
+            [
+              ["restaurant", "Gửi quán (ẩn tên)"],
+              ["group", "Vào nhóm (có tên)"],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} onClick={() => setMode(k)} className={`rounded-lg py-2 font-medium ${mode === k ? "bg-white shadow" : "text-ink-soft"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {s.orders.length > 0 && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-cream p-2 text-xs">{text}</pre>}
+
       <div className="grid grid-cols-3 gap-2">
-        <Button size="small" disabled={!s.orders.length} onClick={() => share(s.text)}>
+        <Button size="small" disabled={!s.orders.length} onClick={() => share(text)}>
           Chia sẻ
         </Button>
         <Button
           size="small"
           variant="secondary"
           disabled={!s.orders.length}
-          onClick={async () => openSnackbar({ text: (await copyText(s.text)) ? "Đã copy – dán vào Zalo cho quán" : "Không copy được", type: "success" })}
+          onClick={async () =>
+            openSnackbar({
+              text: (await copyText(text)) ? (mode === "group" ? "Đã copy – dán vào nhóm Zalo" : "Đã copy – dán vào Zalo cho quán") : "Không copy được",
+              type: "success",
+            })
+          }
         >
           Copy text
         </Button>

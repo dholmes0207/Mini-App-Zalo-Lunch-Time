@@ -11,7 +11,7 @@
 - Mỗi quán có **thực đơn cố định kèm giá** (menu của quán), ít khi thay đổi; admin thêm/bớt món được.
 - Admin **thêm quán mới** khi có liên hệ; **ẩn/mở** quán và món.
 - Mỗi ngày admin chọn các quán mở bán (thường 2–4 quán).
-- Khi đặt món, **mọi người** (không chỉ admin) thấy số người đã đặt và tên người đặt từng quán (chỉ tên, không thấy món hay số tiền của người khác).
+- Khi đặt món, **mọi người** (không chỉ admin) thấy số người đã đặt, tên người đặt và **món từng người đặt** ở mỗi quán, để xem theo (không hiện giá, số tiền hay ghi chú của người khác).
 
 ## Đặt món
 - Mỗi người đặt **bao nhiêu quán cũng được** (bỏ giới hạn 2 quán từ 13/12/2026), mỗi quán là 1 đơn; nhiều món, số lượng tùy ý, có ghi chú. App tự tính tổng tiền.
@@ -22,6 +22,7 @@
 
 ## Tổng hợp & gửi quán
 - Danh sách đơn theo quán, nút **Copy text** để dán vào Zalo + **xuất Excel**.
+- Chia sẻ / copy có **2 chế độ**: **gửi quán** (ẩn tên người đặt, chỉ món + ghi chú) và **vào nhóm** (có tên).
 
 ## Voucher
 - Là **e-voucher công ty cấp cho CBNV**, "thanh toán 100% giá trị hóa đơn".

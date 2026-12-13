@@ -466,10 +466,15 @@ export default function PayPage() {
                     ? `Chụp màn hình "Áp dụng voucher thành công". Chọn được nhiều ảnh một lần (tối đa ${MAX_PICK}); app tự đọc mã, mệnh giá, số lượt, quán và ngày từng ảnh.`
                     : "Chuyển khoản phần quán còn thiếu rồi gửi ảnh xác nhận chuyển khoản (chọn được nhiều ảnh)."}
                 </p>
-                <Button fullWidth onClick={pickWithZalo} loading={!!picking} disabled={busy}>
-                  {drafts.length ? "Chọn thêm ảnh" : "Chọn / chụp ảnh"}
+                {/* one batch at a time: the phone reads images one after another */}
+                <Button fullWidth onClick={pickWithZalo} loading={!!picking} disabled={busy || reading}>
+                  {reading ? "Đang đọc ảnh…" : drafts.length ? "Chọn thêm ảnh" : "Chọn / chụp ảnh"}
                 </Button>
-                <button className="w-full text-center text-sm text-ink-soft underline" onClick={() => fileInput.current?.click()}>
+                <button
+                  className="w-full text-center text-sm text-ink-soft underline disabled:opacity-40"
+                  disabled={busy || reading}
+                  onClick={() => fileInput.current?.click()}
+                >
                   Chọn ảnh từ thư viện
                 </button>
                 <input

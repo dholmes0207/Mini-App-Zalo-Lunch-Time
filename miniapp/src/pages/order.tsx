@@ -5,7 +5,7 @@ import { useConfirm } from "@/components/confirm";
 import { ImageViewer } from "@/components/images";
 import { Card, ErrorBox, inputCls, Loading, SectionTitle, Stepper, Thumb, useLoad } from "@/components/ui";
 import { del, fileUrl, get, put } from "@/lib/api";
-import { vnd } from "@/lib/format";
+import { dishList, vnd } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Order, Restaurant, Round, Summary, Today } from "@/lib/types";
 
@@ -16,8 +16,8 @@ type Ctx = {
   restaurant: Restaurant;
   existing: Order | null;
   userName?: string;
-  /** Everyone who ordered at this restaurant so far (names only). */
-  people: { userId: number; name: string }[];
+  /** Everyone who ordered at this restaurant so far, with their dishes (no prices). */
+  people: { userId: number; name: string; items: { menuItemId: number | null; name: string; quantity: number }[] }[];
   /** Distinct people who ordered anywhere today. */
   peopleCount: number;
 };
@@ -49,7 +49,11 @@ export default function OrderPage() {
       if (!restaurant) throw new Error("Không tìm thấy quán");
       const rs = summary.restaurants.find((r) => r.restaurantId === restaurantId);
       const existing = rs?.orders.find((o) => o.userId === adminUserId) ?? null;
-      const people = (rs?.orders ?? []).map((o) => ({ userId: o.userId, name: o.userName }));
+      const people = (rs?.orders ?? []).map((o) => ({
+        userId: o.userId,
+        name: o.userName,
+        items: o.items.map((i) => ({ menuItemId: i.menuItemId, name: i.name, quantity: i.quantity })),
+      }));
       const peopleCount = new Set(summary.restaurants.reduce<number[]>((ids, r) => ids.concat(r.orders.map((o) => o.userId)), [])).size;
       return { round: summary.round, restaurant, existing, userName: existing?.userName, people, peopleCount };
     }
@@ -89,6 +93,13 @@ export default function OrderPage() {
     // show hidden items only if they're already in the order (admin editing old orders)
     return data.restaurant.menu.filter((m) => m.isActive || lines[m.id]?.quantity);
   }, [data, lines]);
+
+  /** How many portions of each dish have been ordered here so far, so people can follow each other's picks. */
+  const portions = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const p of data?.people ?? []) for (const i of p.items) if (i.menuItemId !== null) m.set(i.menuItemId, (m.get(i.menuItemId) ?? 0) + i.quantity);
+    return m;
+  }, [data]);
 
   const total = menu.reduce((s, m) => s + m.price * (lines[m.id]?.quantity ?? 0), 0);
   const count = Object.values(lines).reduce((s, l) => s + l.quantity, 0);
@@ -164,17 +175,17 @@ export default function OrderPage() {
                 {data.peopleCount > 0 && <span className="text-ink-soft"> · {data.peopleCount} người đặt hôm nay</span>}
               </p>
               {data.people.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
+                <ul className="divide-y divide-[#F1ECE7] text-sm">
                   {data.people.map((p) => (
-                    <span
-                      key={p.userId}
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.userId === me?.id ? "bg-brand-50 text-brand-700" : "bg-[#F6F0EB] text-ink-soft"}`}
-                    >
-                      {p.name}
-                      {p.userId === me?.id && " (bạn)"}
-                    </span>
+                    <li key={p.userId} className="py-1.5">
+                      <span className={`font-semibold ${p.userId === me?.id ? "text-brand-700" : ""}`}>
+                        {p.name}
+                        {p.userId === me?.id && " (bạn)"}
+                      </span>
+                      <span className="text-ink-soft">: {dishList(p.items)}</span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               ) : (
                 <p className="text-xs text-ink-soft">Chưa có ai đặt quán này.</p>
               )}
@@ -196,6 +207,11 @@ export default function OrderPage() {
                         {m.name} {!m.isActive && <span className="text-xs font-normal text-ink-faint">(đã ẩn)</span>}
                       </p>
                       {m.description && <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{m.description}</p>}
+                      {!!portions.get(m.id) && (
+                        <span className="mt-1 inline-block self-start rounded-full bg-[#F6F0EB] px-2 py-0.5 text-[11px] font-medium text-ink-soft">
+                          👥 đã đặt {portions.get(m.id)} suất
+                        </span>
+                      )}
                       <div className="mt-auto flex items-end justify-between gap-2 pt-2">
                         <span className="tabular text-base font-extrabold text-brand-600">{vnd(m.price)}</span>
                         {editable ? (

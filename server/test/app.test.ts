@@ -181,7 +181,7 @@ describe("orders", () => {
     expect((await put(1)).status).toBe(200);
   });
 
-  it("shows everyone how many people ordered and who, per restaurant", async () => {
+  it("shows everyone who ordered what, per restaurant (names and dishes, no prices)", async () => {
     const { rest, roundId } = await seed();
     clock = at("10:00");
     const order = (u: string, i: number) =>
@@ -189,14 +189,27 @@ describe("orders", () => {
     await order("u1", 0);
     await order("u2", 0);
     await order("u2", 1);
+    await json("u1", "PUT", `/api/rounds/${roundId}/orders/${rest[0].id}`, {
+      items: [{ menuItemId: rest[0].menu[0].id, quantity: 1 }, { menuItemId: rest[0].menu[1].id, quantity: 2, note: "ít cay" }],
+    });
     const today = (await json("u3", "GET", `/api/today?date=${DATE}`)).data; // u3 has not ordered, not an admin
     expect(today.orderers.peopleCount).toBe(2);
     const a = today.orderers.restaurants.find((r: any) => r.restaurantId === rest[0].id);
     expect(a.people.map((p: any) => p.name)).toEqual(["u1", "u2"]);
+    expect(a.people[0].items).toEqual([
+      { menuItemId: rest[0].menu[0].id, name: "Quán A cơm gà", quantity: 1 },
+      { menuItemId: rest[0].menu[1].id, name: "Quán A bún bò", quantity: 2 },
+    ]);
+    expect(a.dishes.map((d: any) => [d.name, d.quantity])).toEqual([
+      ["Quán A cơm gà", 2],
+      ["Quán A bún bò", 2],
+    ]);
     const b = today.orderers.restaurants.find((r: any) => r.restaurantId === rest[1].id);
     expect(b.people.map((p: any) => p.name)).toEqual(["u2"]);
-    // names only: no dishes or amounts of other people
-    expect(JSON.stringify(today.orderers)).not.toContain("50000");
+    // no prices, amounts or notes of other people
+    const raw = JSON.stringify(today.orderers);
+    expect(raw).not.toContain("50000");
+    expect(raw).not.toContain("ít cay");
   });
 
   it("cancel frees a restaurant slot", async () => {
@@ -271,6 +284,12 @@ describe("summary", () => {
     expect(a.text).toContain("🍱 Quán A – 04/12/2026");
     expect(a.text).toContain("Tổng: 4 suất – 210.000đ");
     expect(a.text).toContain("1. Nam: Quán A cơm gà x1 (ít cơm)");
+    expect(a.text).toContain("2. Lan: ");
+    // the restaurant's copy has the same dishes and notes but no names
+    expect(a.textForRestaurant).toContain("Tổng: 4 suất – 210.000đ");
+    expect(a.textForRestaurant).toContain("1. Quán A cơm gà x1 (ít cơm)");
+    expect(a.textForRestaurant).not.toContain("Nam");
+    expect(a.textForRestaurant).not.toContain("Lan");
     expect(s.data.totalOrders).toBe(2);
   });
 

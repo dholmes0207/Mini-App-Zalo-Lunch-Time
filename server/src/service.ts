@@ -583,24 +583,46 @@ export function listUserOrders(db: DB, roundId: number, userId: number) {
   ).map((o) => orderDto(db, o));
 }
 
-/** Who ordered where in a round (names only, no dishes): shown to everyone while ordering. */
+/**
+ * Who ordered what in a round, shown to everyone while ordering so people can follow each other's picks:
+ * names and dishes (name × quantity), no prices, amounts or notes.
+ */
 export function roundOrderers(db: DB, roundId: number) {
   const rows = db
     .prepare(
-      `SELECT o.restaurant_id, o.user_id, u.display_name, u.zalo_name, u.avatar_url FROM orders o JOIN users u ON u.id=o.user_id
+      `SELECT o.id, o.restaurant_id, o.user_id, u.display_name, u.zalo_name, u.avatar_url FROM orders o JOIN users u ON u.id=o.user_id
        WHERE o.round_id=? AND o.status='active' ORDER BY o.created_at, o.id`,
     )
-    .all(roundId) as { restaurant_id: number; user_id: number; display_name: string | null; zalo_name: string | null; avatar_url: string | null }[];
-  const byRestaurant = new Map<number, { userId: number; name: string; avatarUrl: string | null }[]>();
+    .all(roundId) as { id: number; restaurant_id: number; user_id: number; display_name: string | null; zalo_name: string | null; avatar_url: string | null }[];
+  type Item = { menuItemId: number | null; name: string; quantity: number };
+  const byRestaurant = new Map<number, { people: { userId: number; name: string; avatarUrl: string | null; items: Item[] }[]; dishes: Map<string, Item> }>();
   for (const r of rows) {
-    const list = byRestaurant.get(r.restaurant_id) ?? [];
-    list.push({ userId: r.user_id, name: userName({ ...r, id: r.user_id }), avatarUrl: r.avatar_url });
-    byRestaurant.set(r.restaurant_id, list);
+    const items = (
+      db.prepare("SELECT menu_item_id, name_snapshot, quantity FROM order_items WHERE order_id=? ORDER BY id").all(r.id) as {
+        menu_item_id: number | null;
+        name_snapshot: string;
+        quantity: number;
+      }[]
+    ).map((i) => ({ menuItemId: i.menu_item_id, name: i.name_snapshot, quantity: i.quantity }));
+    const entry = byRestaurant.get(r.restaurant_id) ?? { people: [], dishes: new Map<string, Item>() };
+    entry.people.push({ userId: r.user_id, name: userName({ ...r, id: r.user_id }), avatarUrl: r.avatar_url, items });
+    for (const i of items) {
+      const key = i.menuItemId !== null ? `id:${i.menuItemId}` : `name:${i.name}`;
+      const d = entry.dishes.get(key) ?? { ...i, quantity: 0 };
+      d.quantity += i.quantity;
+      entry.dishes.set(key, d);
+    }
+    byRestaurant.set(r.restaurant_id, entry);
   }
   return {
     /** Distinct people with at least one order. */
     peopleCount: new Set(rows.map((r) => r.user_id)).size,
-    restaurants: [...byRestaurant.entries()].map(([restaurantId, people]) => ({ restaurantId, people })),
+    restaurants: [...byRestaurant.entries()].map(([restaurantId, e]) => ({
+      restaurantId,
+      people: e.people,
+      /** Dishes ordered so far at this restaurant, most popular first. */
+      dishes: [...e.dishes.values()].sort((a, b) => b.quantity - a.quantity),
+    })),
   };
 }
 
@@ -722,7 +744,8 @@ export function roundSummary(db: DB, roundId: number, now: Date) {
     const totalAmount = rOrders.reduce((s, o) => s + o.totalAmount, 0);
     const sent = dto.sentRestaurantIds.includes(r.id);
     const summary = { restaurantId: r.id, restaurantName: r.name, contact: r.contact, sent, dishes, totalPortions, totalAmount, orders: labelled };
-    return { ...summary, text: restaurantText(round.date, summary) };
+    // Two ways to share: to the team group (with names) and to the restaurant (no names, so who ordered stays private).
+    return { ...summary, text: restaurantText(round.date, summary, true), textForRestaurant: restaurantText(round.date, summary, false) };
   });
 
   return {
@@ -742,6 +765,7 @@ function restaurantText(
     totalAmount: number;
     orders: { userName: string; isLate: boolean; note: string | null; items: { name: string; quantity: number; note: string | null }[] }[];
   },
+  withNames: boolean,
 ) {
   const lines = [`🍱 ${s.restaurantName} – ${displayDate(date)}`];
   if (!s.orders.length) return lines.concat("(Chưa có đơn)").join("\n");
@@ -749,7 +773,7 @@ function restaurantText(
   lines.push(`Tổng: ${s.totalPortions} suất – ${formatVnd(s.totalAmount)}`, "", "Chi tiết:");
   s.orders.forEach((o, i) => {
     const items = o.items.map((it) => `${it.name} x${it.quantity}${it.note ? ` (${it.note})` : ""}`).join("; ");
-    lines.push(`${i + 1}. ${o.userName}: ${items}${o.note ? ` – ${o.note}` : ""}`);
+    lines.push(`${i + 1}. ${withNames ? `${o.userName}: ` : ""}${items}${o.note ? ` – ${o.note}` : ""}`);
   });
   return lines.join("\n");
 }

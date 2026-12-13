@@ -6,7 +6,7 @@ import { PayChip } from "@/components/payments";
 import { ZaloProfileCard } from "@/components/zalo-profile";
 import { Card, Chevron, Empty, ErrorBox, Loading, SectionTitle, StatusBadge, Thumb, useLoad, useNow } from "@/components/ui";
 import { del, fileUrl, get } from "@/lib/api";
-import { hhmm, longDate, ordererNames, untilText, vnd, vnToday } from "@/lib/format";
+import { dishList, hhmm, longDate, ordererNames, untilText, vnd, vnToday } from "@/lib/format";
 import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 import type { Order, Round, Today } from "@/lib/types";
@@ -164,7 +164,7 @@ export default function HomePage() {
   const round = data?.round ?? null;
   const canOrder = round?.status === "open" || round?.status === "late";
   const orderedIds = new Set(data?.myOrders.map((o) => o.restaurantId));
-  const orderers = new Map(data?.orderers?.restaurants.map((r) => [r.restaurantId, r.people]) ?? []);
+  const orderers = new Map(data?.orderers?.restaurants.map((r) => [r.restaurantId, r]) ?? []);
   const peopleCount = data?.orderers?.peopleCount ?? 0;
   const afterLock = round?.status === "locked" || round?.status === "finalized";
   // pooled per restaurant: remind while the restaurant's total is not covered yet
@@ -255,7 +255,8 @@ export default function HomePage() {
               {data!.restaurants.map((r) => {
                 const ordered = orderedIds.has(r.id);
                 const disabled = !canOrder;
-                const people = orderers.get(r.id) ?? [];
+                const people = orderers.get(r.id)?.people ?? [];
+                const dishes = orderers.get(r.id)?.dishes ?? [];
                 const photo = r.menu.find((m) => m.imageUrl)?.imageUrl;
                 const cheapest = Math.min(...r.menu.map((m) => m.price), Infinity);
                 return (
@@ -276,6 +277,7 @@ export default function HomePage() {
                           👥 <b className="text-ink">{people.length}</b> người: {ordererNames(people)}
                         </span>
                       )}
+                      {dishes.length > 0 && <span className="mt-0.5 block truncate text-xs text-ink-soft">🍽 {dishList(dishes, 3)}</span>}
                       {ordered && <span className="mt-1.5 inline-block rounded-full bg-[#DDF3E4] px-2 py-0.5 text-[11px] font-semibold text-[#1F7A45]">✓ Đã đặt</span>}
                     </span>
                     <span className={`flex h-9 w-9 items-center justify-center rounded-full ${disabled ? "bg-[#F1ECE7] text-ink-faint" : "bg-brand-50 text-brand-600"}`}>

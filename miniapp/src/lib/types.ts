@@ -127,8 +127,9 @@ export type RestaurantPayments = {
   restaurantQr: { voucherQrUrl: string | null; payQrUrl: string | null };
 };
 
-export type Orderer = { userId: number; name: string; avatarUrl: string | null };
-export type Orderers = { peopleCount: number; restaurants: { restaurantId: number; people: Orderer[] }[] };
+export type OrdererItem = { menuItemId: number | null; name: string; quantity: number };
+export type Orderer = { userId: number; name: string; avatarUrl: string | null; items: OrdererItem[] };
+export type Orderers = { peopleCount: number; restaurants: { restaurantId: number; people: Orderer[]; dishes: OrdererItem[] }[] };
 
 export type Order = {
   id: number;
@@ -165,7 +166,10 @@ export type RestaurantSummary = {
   totalPortions: number;
   totalAmount: number;
   orders: (Order & { userName: string })[];
+  /** To share in the team group: with names. */
   text: string;
+  /** To send to the restaurant: same dishes and notes, no names. */
+  textForRestaurant: string;
 };
 
 export type Summary = {
