@@ -156,6 +156,30 @@ export const SCHEMA: string[] = [
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+  // Zalo Bot reminders (src/bot.ts)
+  `CREATE TABLE IF NOT EXISTS bot_links (
+    user_id   INTEGER PRIMARY KEY REFERENCES users(id),
+    chat_id   TEXT NOT NULL UNIQUE,
+    muted     INTEGER NOT NULL DEFAULT 0,
+    linked_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS bot_link_codes (
+    code       TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    expires_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS bot_sent (
+    round_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    user_id  INTEGER NOT NULL,
+    sent_at  TEXT NOT NULL,
+    ok       INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (round_id, kind, user_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS bot_usage (
+    month TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0
+  )`,
 ];
 
 export function applySchema(exec: (sql: string) => void) {

@@ -6,6 +6,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { createApp } from "./app.js";
 import { createZaloVerifier } from "./auth.js";
+import { zaloBotClient } from "./bot.js";
+import { hmacHex } from "./crypto.js";
 import { doDb } from "./do-db.js";
 
 export interface Env {
@@ -23,40 +25,66 @@ export interface Env {
   OPENAI_REASONING_EFFORT?: string;
   OCR_PER_USER_DAILY?: string;
   OCR_GLOBAL_DAILY?: string;
+  /** Zalo Bot token (bot.zaloplatforms.com) for reminders – `wrangler secret put ZALO_BOT_TOKEN`. Unset = off. */
+  ZALO_BOT_TOKEN?: string;
+  /** Messages per month the app may send (free plan: 3,000 incl. replies). */
+  BOT_MONTHLY_LIMIT?: string;
+  /** This Worker's public URL – the cron registers `${PUBLIC_URL}/bot/webhook` with Zalo by itself. */
+  PUBLIC_URL?: string;
+  /** Bot name shown to members ("tìm bot … trên Zalo") until an admin sets one. */
+  BOT_DISPLAY_NAME?: string;
   /** "1" only in local `wrangler dev` (.dev.vars). Never set in production. */
   AUTH_DEV?: string;
 }
 
 export class LunchDO extends DurableObject<Env> {
-  private app: ReturnType<typeof createApp>;
+  private app!: ReturnType<typeof createApp>;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.app = createApp({
-      db: doDb(ctx.storage),
-      joinGate: true,
-      // trim(): a pasted secret may carry a trailing newline/space
-      verifyToken: createZaloVerifier({ appSecret: env.ZALO_APP_SECRET.trim() }),
-      signingSecret: env.SIGNING_SECRET || `links:${env.ZALO_APP_SECRET.trim()}`,
-      devAuth: env.AUTH_DEV === "1",
-      ocr: env.OPENAI_API_KEY?.trim()
-        ? {
-            apiKey: env.OPENAI_API_KEY.trim(),
-            model: env.OPENAI_MODEL || "gpt-5.4-mini",
-            reasoningEffort: env.OPENAI_REASONING_EFFORT || undefined,
-            perUserDaily: Number(env.OCR_PER_USER_DAILY) || 30,
-            globalDaily: Number(env.OCR_GLOBAL_DAILY) || 500,
-          }
-        : undefined,
-      adminZaloIds: (env.ADMIN_ZALO_IDS ?? "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
+    void ctx.blockConcurrencyWhile(async () => {
+      const botToken = env.ZALO_BOT_TOKEN?.trim();
+      this.app = createApp({
+        db: doDb(ctx.storage),
+        joinGate: true,
+        // trim(): a pasted secret may carry a trailing newline/space
+        verifyToken: createZaloVerifier({ appSecret: env.ZALO_APP_SECRET.trim() }),
+        signingSecret: env.SIGNING_SECRET || `links:${env.ZALO_APP_SECRET.trim()}`,
+        devAuth: env.AUTH_DEV === "1",
+        ocr: env.OPENAI_API_KEY?.trim()
+          ? {
+              apiKey: env.OPENAI_API_KEY.trim(),
+              model: env.OPENAI_MODEL || "gpt-5.4-mini",
+              reasoningEffort: env.OPENAI_REASONING_EFFORT || undefined,
+              perUserDaily: Number(env.OCR_PER_USER_DAILY) || 30,
+              globalDaily: Number(env.OCR_GLOBAL_DAILY) || 500,
+            }
+          : undefined,
+        adminZaloIds: (env.ADMIN_ZALO_IDS ?? "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        bot: botToken
+          ? {
+              client: zaloBotClient(botToken),
+              // derived from the token, so there is no extra secret to manage
+              webhookSecret: await hmacHex(botToken, "zalo-bot-webhook"),
+              monthlyLimit: Number(env.BOT_MONTHLY_LIMIT) || 2500,
+              publicUrl: env.PUBLIC_URL || undefined,
+              displayName: env.BOT_DISPLAY_NAME || undefined,
+            }
+          : undefined,
+      });
     });
   }
 
   async fetch(request: Request): Promise<Response> {
     return this.app.fetch(request);
+  }
+
+  /** Called by the cron trigger (RPC). */
+  async botTick() {
+    return this.app.botTick();
   }
 }
 
@@ -67,5 +95,15 @@ export default {
     }
     const stub = env.LUNCH.get(env.LUNCH.idFromName("main"));
     return stub.fetch(request);
+  },
+  async scheduled(_event, env, ctx): Promise<void> {
+    if (!env.ZALO_APP_SECRET || !env.ZALO_BOT_TOKEN) return;
+    const stub = env.LUNCH.get(env.LUNCH.idFromName("main"));
+    ctx.waitUntil(
+      stub.botTick().then(
+        (r) => r.due && console.log("bot tick", r),
+        (e) => console.error("bot tick failed", (e as Error).message),
+      ),
+    );
   },
 } satisfies ExportedHandler<Env>;

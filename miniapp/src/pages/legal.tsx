@@ -46,6 +46,7 @@ export function PrivacyPage() {
           <li>Tên và ảnh đại diện Zalo – chỉ khi bạn bấm “Cho phép”. Bạn có thể từ chối và dùng tên tự đặt.</li>
           <li>Tên hiển thị bạn tự nhập, các món bạn đặt, số tiền, trạng thái gửi voucher.</li>
           <li>Ảnh voucher / ảnh chuyển khoản bạn tải lên, và thông tin đọc được từ ảnh (mệnh giá, số lượng, thời gian, mã QR).</li>
+          <li>Mã cuộc trò chuyện với Zalo Bot nhắc giờ – chỉ khi bạn tự kết nối bằng mã trong mục “Tôi”.</li>
         </ul>
         <p>Ứng dụng không thu thập số điện thoại, vị trí, danh bạ, và không thu tiền của bạn.</p>
       </Section>
@@ -54,6 +55,10 @@ export function PrivacyPage() {
           <li>Tổng hợp đơn để gửi quán (tên người đặt, món, số lượng).</li>
           <li>Đối chiếu voucher / chuyển khoản với đơn để admin của nhóm kiểm tra.</li>
           <li>Nhắc những người chưa gửi voucher trong nhóm.</li>
+          <li>
+            Nếu bạn kết nối Zalo Bot: gửi tin nhắn tự động nhắc giờ đặt cơm và gửi voucher. Bạn có thể tắt (nhắn “TẮT” cho bot hoặc tắt trong mục
+            “Tôi”) hoặc huỷ kết nối bất cứ lúc nào.
+          </li>
         </ul>
       </Section>
       <Section title="4. Ai được xem thông tin của bạn">
@@ -65,7 +70,7 @@ export function PrivacyPage() {
       </Section>
       <Section title="5. Bên thứ ba xử lý dữ liệu">
         <ul className="list-disc space-y-1 pl-5">
-          <li>Zalo: đăng nhập và nền tảng chạy Mini App.</li>
+          <li>Zalo: đăng nhập, nền tảng chạy Mini App, và Zalo Bot gửi tin nhắc (nếu bạn kết nối).</li>
           <li>Cloudflare: máy chủ lưu trữ dữ liệu của ứng dụng.</li>
           <li>
             OpenAI: <b>chỉ khi</b> admin bật “Đọc ảnh bằng AI” cho bạn, ảnh voucher / chuyển khoản (và ảnh thực đơn do admin tải lên) được gửi tới

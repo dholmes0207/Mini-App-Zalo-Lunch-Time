@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createShortcut, openShareSheet } from "zmp-sdk";
 import { Avatar, Button, Page, useSnackbar } from "zmp-ui";
 
+import { BotReminderCard } from "@/components/bot";
 import { Card, Field, inputCls } from "@/components/ui";
 import { ZaloProfileCard } from "@/components/zalo-profile";
 import { LegalLinks } from "@/pages/legal";
@@ -11,11 +12,12 @@ import { useSession } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
 /**
- * Shortcut + share card always open the LIVE (published) version. While the app is only
- * in Testing they show "Ứng dụng đang trong giai đoạn phát triển", so keep them hidden
- * until the app is published (confirmed on iOS 04/12/2026).
+ * Before publish, a plain shortcut / share card opens the LIVE version, which shows
+ * "Ứng dụng đang trong giai đoạn phát triển". A shortcut with params env=TESTING opens the
+ * Testing build instead (tested on Android 11/12/2026). The share card has no such option,
+ * so it stays hidden until the app is published. Set to true after publish.
  */
-const LAUNCH_SHORTCUTS_ENABLED = false;
+const APP_PUBLISHED = false;
 
 export default function MePage() {
   const { me, setMe } = useSession();
@@ -40,7 +42,12 @@ export default function MePage() {
 
   const addShortcut = async () => {
     try {
-      await createShortcut();
+      await createShortcut(APP_PUBLISHED ? undefined : { params: { env: "TESTING" } });
+      openSnackbar({
+        text: "Đã thêm lối tắt ra màn hình chính. Chưa thấy biểu tượng? Vào Cài đặt điện thoại → Ứng dụng → Zalo, bật quyền tạo lối tắt rồi bấm lại.",
+        type: "success",
+        duration: 6000,
+      });
     } catch (e) {
       openSnackbar({ text: `Không tạo được lối tắt: ${(e as Error).message}`, type: "error" });
     }
@@ -91,20 +98,18 @@ export default function MePage() {
           </Button>
         </Card>
 
-        {LAUNCH_SHORTCUTS_ENABLED && (
-        <Card className="space-y-2">
-          <p className="font-medium">Mở app nhanh, không cần quét mã</p>
-          <p className="text-xs text-ink-soft">
-            Thêm biểu tượng app ra màn hình điện thoại, hoặc gửi thẻ app vào nhóm Zalo (ghim tin nhắn đó lại để mọi người bấm vào là mở).
-          </p>
+        <BotReminderCard />
+
+        <div className="space-y-2">
           <Button fullWidth variant="secondary" onClick={addShortcut}>
-            Thêm vào màn hình chính
+            Thêm lối tắt ra màn hình chính
           </Button>
-          <Button fullWidth variant="secondary" onClick={shareApp}>
-            Chia sẻ app vào nhóm Zalo
-          </Button>
-        </Card>
-        )}
+          {APP_PUBLISHED && (
+            <Button fullWidth variant="secondary" onClick={shareApp}>
+              Chia sẻ app vào nhóm Zalo
+            </Button>
+          )}
+        </div>
 
         <LegalLinks className="pt-2" />
 

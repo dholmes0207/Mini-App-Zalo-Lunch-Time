@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Header, Icon, Page, useNavigate } from "zmp-ui";
 
 import { AnnounceCard } from "@/components/announce";
+import { BotAdminCard } from "@/components/bot";
 import { Card, Chevron, ErrorBox, inputCls, Loading, SectionTitle, StatusBadge, useLoad } from "@/components/ui";
 import { get } from "@/lib/api";
 import { longDate, vnToday } from "@/lib/format";
@@ -88,6 +89,8 @@ export default function AdminHome() {
           <LinkRow icon="zi-list-1" label="Quán & thực đơn" onClick={() => navigate("/admin/restaurants")} />
           <LinkRow icon="zi-group" label="Thành viên" onClick={() => navigate("/admin/users")} />
         </div>
+
+        <BotAdminCard />
 
         {rounds && rounds.length > 0 && (
           <section className="space-y-2">
