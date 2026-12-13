@@ -1,6 +1,8 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createZaloVerifier } from "./auth.js";
+import { zaloBotClient } from "./bot.js";
+import { hmacHex } from "./crypto.js";
 import { openDb } from "./db.js";
 
 const port = Number(process.env.PORT ?? 8787);
@@ -12,6 +14,7 @@ if (!appSecret && !devAuth) {
 }
 const db = openDb(process.env.DB_PATH ?? "./data/lunch.db");
 
+const botToken = process.env.ZALO_BOT_TOKEN?.trim();
 const app = createApp({
   db,
   joinGate: true,
@@ -28,7 +31,15 @@ const app = createApp({
     : undefined,
   signingSecret: process.env.SIGNING_SECRET || `links:${appSecret || "dev-only"}`,
   adminZaloIds: (process.env.ADMIN_ZALO_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+  bot: botToken
+    ? {
+        client: zaloBotClient(botToken),
+        webhookSecret: await hmacHex(botToken, "zalo-bot-webhook"),
+        monthlyLimit: Number(process.env.BOT_MONTHLY_LIMIT) || 2500,
+      }
+    : undefined,
 });
+if (botToken) setInterval(() => void app.botTick().catch((e) => console.error("bot tick failed", (e as Error).message)), 5 * 60e3);
 
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(`Lunch Time API listening on http://localhost:${info.port}${devAuth ? "  [AUTH_DEV=1 – dev login enabled]" : ""}`);

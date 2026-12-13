@@ -24,5 +24,15 @@ OPENAI_REASONING_EFFORT = "low"
 OCR_PER_USER_DAILY = "30"
 OCR_GLOBAL_DAILY = "500"
 
+# Zalo Bot reminders (only when the secret ZALO_BOT_TOKEN is set). Max messages per month the app sends
+# (free plan = 3,000 incl. replies to members).
+BOT_MONTHLY_LIMIT = "2500"
+# The cron registers PUBLIC_URL/bot/webhook with Zalo as soon as the token is set (no admin step needed).
+PUBLIC_URL = "https://lunch-time.dholmes-leo.workers.dev"
+
+# Every 5 minutes, 08:00–19:55 Vietnam time (01–12 UTC): send due bot reminders.
+[triggers]
+crons = ["*/5 1-12 * * *"]
+
 [observability]
 enabled = true

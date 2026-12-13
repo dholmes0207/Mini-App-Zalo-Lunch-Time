@@ -9,4 +9,4 @@ export const APP_NAME = "Lunch Time by WeLoyalty";
 export const OPERATOR = "WeLoyalty";
 /** How to reach the operator (no email / phone: through the OA on Zalo, or the group's admin). */
 export const CONTACT = `Official Account “${OPERATOR}” trên Zalo`;
-export const POLICY_UPDATED = "08/12/2026";
+export const POLICY_UPDATED = "11/12/2026";

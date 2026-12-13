@@ -194,6 +194,28 @@ Cấu hình trong `server/wrangler.toml` → `[vars]` (sửa xong chạy `npx wr
 
 Tắt AI: `npx wrangler secret delete OPENAI_API_KEY`. Ảnh gửi sang OpenAI với `store: false`.
 
+## Nhắc giờ qua Zalo Bot (tuỳ chọn, bản beta)
+
+Trong lúc Mini App chưa publish (chưa gửi được thông báo), máy chủ có thể nhắn nhắc giờ qua một Zalo Bot
+(bot.zaloplatforms.com). Gói miễn phí: 50 người / bot, 3.000 tin / tháng.
+
+1. Trong Zalo, tìm OA **Zalo Bot Manager** → **Tạo bot** → đặt tên bắt đầu bằng "Bot", ví dụ "Bot Lunch Time".
+   Token của bot được gửi về Zalo của bạn. Không dán token vào chat hay vào file trong repo.
+2. Đặt token vào máy chủ, một trong hai cách:
+   - Máy tính: `cd server && npx wrangler secret put ZALO_BOT_TOKEN`
+   - Điện thoại: dash.cloudflare.com → Workers & Pages → **lunch-time** → Settings → Variables and Secrets →
+     **Add** → Type **Secret**, tên `ZALO_BOT_TOKEN`, dán token → **Deploy**.
+3. Trong vòng 5 phút (08:00–19:55), cron tự cài webhook `PUBLIC_URL/bot/webhook` (khoá bí mật của webhook
+   được suy ra từ token). Kiểm tra: `/api/health` → `bot.connected: true`. Có thể đổi tên bot hiển thị
+   cho mọi người trong app: **Quản lý** → thẻ **Zalo Bot nhắc giờ**.
+4. Mỗi người: **Tôi** → **Nhắc giờ qua Zalo** → **Lấy mã kết nối** → gửi mã cho bot trên Zalo.
+5. Admin bấm **Gửi thử cho tôi** để kiểm tra.
+
+Cron chạy mỗi 5 phút từ 08:00 đến 19:55 (giờ Việt Nam). Mỗi đợt, mỗi người nhận tối đa 1 tin cho mỗi loại:
+mở đặt cơm (nếu chưa đặt), 15 phút trước giờ chốt (nếu vẫn chưa đặt), nhắc gửi voucher (từ giờ "nhắc"
+đến hạn voucher, nếu đơn chưa đủ). Giới hạn tin mỗi tháng của app: `BOT_MONTHLY_LIMIT` trong `wrangler.toml`.
+Người dùng nhắn **TẮT** / **BẬT** cho bot, hoặc dùng công tắc trong mục Tôi.
+
 ## Xử lý sự cố
 
 | Hiện tượng | Nguyên nhân hay gặp | Cách xử lý |

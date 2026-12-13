@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import type { VerifyToken } from "./auth.js";
+import * as bot from "./bot.js";
 import { hmacHex, safeEqual } from "./crypto.js";
 import { ICON_PNG_BASE64 } from "./icon.js";
 import type { DB } from "./db-types.js";
@@ -27,7 +28,12 @@ export type AppDeps = {
   ocr?: ocr.OcrConfig;
   /** Internal app: new users must enter the team code (or be approved by an admin) before using anything. */
   joinGate?: boolean;
+  /** Zalo Bot reminders; omitted = disabled (no ZALO_BOT_TOKEN). */
+  bot?: bot.BotConfig;
 };
+
+/** Short app name used in bot messages. */
+const BOT_APP_NAME = "Lunch Time";
 
 type Env = { Variables: { user: svc.UserRow } };
 
@@ -106,9 +112,20 @@ export function createApp(deps: AppDeps) {
   app.get("/api/health", (c) =>
     c.json({
       ok: true,
-      build: "2026-12-08-review-fixes",
+      build: "2026-12-11-zalo-bot",
       time: now().toISOString(),
       lastAuthError,
+      // no token or secret here – only whether the bot is connected and how much it sent
+      bot: (({ enabled, connected, botName, canJoinGroups, linkedCount, sentThisMonth, monthlyLimit, lastError }) => ({
+        enabled,
+        connected,
+        botName,
+        canJoinGroups,
+        linkedCount,
+        sentThisMonth,
+        monthlyLimit,
+        lastError,
+      }))(bot.adminStatus(db, deps.bot, now())),
       ocr: deps.ocr
         ? {
             enabled: true,
@@ -191,6 +208,19 @@ export function createApp(deps: AppDeps) {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${filename}"`,
     });
+  });
+
+  // ---- Zalo Bot webhook (public; authenticated by the secret token Zalo echoes back) ----
+  app.post("/bot/webhook", async (c) => {
+    if (!deps.bot) return c.json({ message: "disabled" }, 404);
+    if (!safeEqual(c.req.header("X-Bot-Api-Secret-Token") ?? "", deps.bot.webhookSecret)) return c.json({ message: "forbidden" }, 403);
+    const update = (await c.req.json().catch(() => ({}))) as bot.BotUpdate;
+    try {
+      await bot.handleWebhook(db, deps.bot, update, now(), BOT_APP_NAME);
+    } catch (e) {
+      console.error("bot webhook failed", (e as Error).message);
+    }
+    return c.json({ message: "Success" });
   });
 
   // ---- housekeeping: drop voucher images older than 3 days (at most once an hour) ----
@@ -297,6 +327,23 @@ export function createApp(deps: AppDeps) {
       }),
     );
     return c.json(meDto(svc.updateProfile(db, c.get("user").id, p)));
+  });
+
+  // ---- Zalo Bot reminders (me) ----
+  const myBot = (u: svc.UserRow) => ({ enabled: !!deps.bot, botName: bot.botName(db), ...bot.linkStatus(db, u.id) });
+  app.get("/api/me/bot", (c) => c.json(myBot(c.get("user"))));
+  app.post("/api/me/bot/code", (c) => {
+    if (!deps.bot) throw badRequest("bot_disabled", "Nhắc giờ qua Zalo chưa được bật");
+    return c.json({ ...myBot(c.get("user")), ...bot.createLinkCode(db, c.get("user").id, now()) });
+  });
+  app.patch("/api/me/bot", async (c) => {
+    const { muted } = await body(c, z.object({ muted: z.boolean() }));
+    bot.setMuted(db, c.get("user").id, muted);
+    return c.json(myBot(c.get("user")));
+  });
+  app.delete("/api/me/bot", (c) => {
+    bot.unlink(db, c.get("user").id, now());
+    return c.json(myBot(c.get("user")));
   });
 
   // ---- today (user view) ----
@@ -470,6 +517,18 @@ export function createApp(deps: AppDeps) {
     return c.json(importMenus(db, data, now()));
   });
 
+  app.get("/api/admin/bot", (c) => c.json(bot.adminStatus(db, deps.bot, now())));
+  app.post("/api/admin/bot/setup", async (c) => {
+    if (!deps.bot) throw badRequest("bot_disabled", "Server chưa có ZALO_BOT_TOKEN");
+    const { name } = await body(c, z.object({ name: z.string().max(60).nullish() }));
+    const url = new URL("/bot/webhook", c.req.url);
+    url.protocol = "https:";
+    return c.json(await bot.setup(db, deps.bot, c.get("user"), url.toString(), name ?? null, now()));
+  });
+  app.post("/api/admin/bot/test", async (c) => {
+    if (!deps.bot) throw badRequest("bot_disabled", "Server chưa có ZALO_BOT_TOKEN");
+    return c.json(await bot.sendTest(db, deps.bot, c.get("user"), now(), BOT_APP_NAME));
+  });
   app.get("/api/admin/users", (c) => c.json(svc.listUsers(db)));
   app.get("/api/admin/join-code", (c) => c.json({ code: svc.getJoinCode(db) }));
   app.post("/api/admin/join-code", async (c) => {
@@ -604,5 +663,8 @@ export function createApp(deps: AppDeps) {
     return c.json({ ok: true });
   });
 
-  return app;
+  return Object.assign(app, {
+    /** Cron tick (Worker scheduled handler → Durable Object): sends due bot reminders. */
+    botTick: async () => (deps.bot ? bot.runTick(db, deps.bot, now(), BOT_APP_NAME) : { due: 0, sent: 0 }),
+  });
 }
