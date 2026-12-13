@@ -112,7 +112,7 @@ export function createApp(deps: AppDeps) {
   app.get("/api/health", (c) =>
     c.json({
       ok: true,
-      build: "2026-12-11-zalo-bot",
+      build: "2026-12-13-voucher-pool",
       time: now().toISOString(),
       lastAuthError,
       // no token or secret here – only whether the bot is connected and how much it sent
@@ -355,7 +355,7 @@ export function createApp(deps: AppDeps) {
       ? svc.getRoundByDate(db, requested)
       : (svc.getRoundByDate(db, vnDate(t)) ?? svc.getOpenRound(db, t));
     const date = round?.date ?? requested ?? vnDate(t);
-    if (!round) return c.json({ date, serverTime: t.toISOString(), round: null, restaurants: [], myOrders: [] });
+    if (!round) return c.json({ date, serverTime: t.toISOString(), round: null, restaurants: [], myOrders: [], orderers: { peopleCount: 0, restaurants: [] } });
     const dto = svc.roundDto(db, round, t);
     return c.json({
       date,
@@ -363,6 +363,8 @@ export function createApp(deps: AppDeps) {
       round: dto,
       restaurants: await restaurantsWithUrls(svc.listRestaurants(db, { ids: dto.restaurantIds, activeOnly: true })),
       myOrders: await Promise.all(svc.listUserOrders(db, round.id, c.get("user").id).map(withPaymentState)),
+      // everyone can see how many people ordered and who, per restaurant (names only)
+      orderers: svc.roundOrderers(db, round.id),
     });
   });
 
@@ -409,7 +411,7 @@ export function createApp(deps: AppDeps) {
     return c.json(pay.payableOrders(db, idParam(c, "roundId"), rid ? Number(rid) : undefined));
   });
 
-  app.post("/api/orders/:orderId/payments", async (c) => {
+  const paymentForm = async (c: Context) => {
     const form = await c.req.parseBody();
     const image = form["image"];
     if (!(image instanceof File)) throw badRequest("no_image", "Thiếu ảnh");
@@ -417,23 +419,47 @@ export function createApp(deps: AppDeps) {
     const num = (k: string) => (str(k) === null ? null : Number(str(k)));
     const type = str("type");
     if (type !== "voucher" && type !== "transfer") throw badRequest("bad_type", "Loại ảnh không hợp lệ");
-    const created = pay.submitPayment(
+    const input: pay.PaymentInput = {
+      type,
+      voucherCode: str("voucherCode"),
+      denomination: num("denomination"),
+      usesCount: num("usesCount"),
+      amount: num("amount"),
+      ocrRestaurantName: str("ocrRestaurantName"),
+      ocrUsedAt: str("ocrUsedAt"),
+      ocrRawText: str("ocrRawText"),
+    };
+    return { input, image: { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) } };
+  };
+
+  app.post("/api/orders/:orderId/payments", async (c) => {
+    const { input, image } = await paymentForm(c);
+    const created = pay.submitPayment(db, { orderId: idParam(c, "orderId"), actor: c.get("user"), input, image }, now());
+    return c.json((await withImages([created]))[0], 201);
+  });
+
+  // ---- vouchers pooled per restaurant ----
+  app.get("/api/rounds/:roundId/pools", (c) => c.json(pay.roundPools(db, idParam(c, "roundId"))));
+  app.get("/api/rounds/:roundId/restaurants/:restaurantId/payments", async (c) => {
+    const roundId = idParam(c, "roundId");
+    const restaurantId = idParam(c, "restaurantId");
+    const pool = pay.restaurantPool(db, roundId, restaurantId);
+    const restaurant = svc.listRestaurants(db, { ids: [restaurantId] })[0];
+    const r = restaurant ? await withRestaurantUrls(restaurant) : null;
+    const me = c.get("user");
+    const myOrder = svc.listUserOrders(db, roundId, me.id).find((o) => o.restaurantId === restaurantId) ?? null;
+    return c.json({
+      round: svc.roundDto(db, svc.getRound(db, roundId), now()),
+      pool: { ...pool, payments: await withImages(pool.payments) },
+      myOrder,
+      restaurantQr: { voucherQrUrl: r?.voucherQrUrl ?? null, payQrUrl: r?.payQrUrl ?? null },
+    });
+  });
+  app.post("/api/rounds/:roundId/restaurants/:restaurantId/payments", async (c) => {
+    const { input, image } = await paymentForm(c);
+    const created = pay.submitPoolPayment(
       db,
-      {
-        orderId: idParam(c, "orderId"),
-        actor: c.get("user"),
-        input: {
-          type,
-          voucherCode: str("voucherCode"),
-          denomination: num("denomination"),
-          usesCount: num("usesCount"),
-          amount: num("amount"),
-          ocrRestaurantName: str("ocrRestaurantName"),
-          ocrUsedAt: str("ocrUsedAt"),
-          ocrRawText: str("ocrRawText"),
-        },
-        image: { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) },
-      },
+      { roundId: idParam(c, "roundId"), restaurantId: idParam(c, "restaurantId"), actor: c.get("user"), input, image },
       now(),
     );
     return c.json((await withImages([created]))[0], 201);

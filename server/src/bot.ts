@@ -14,7 +14,7 @@
  */
 import type { DB } from "./db-types.js";
 import { badRequest } from "./errors.js";
-import { orderPaymentState } from "./payments.js";
+import { isCovered, poolTotals } from "./payments.js";
 import { audit, isPending, userName, type UserRow } from "./service.js";
 import { displayDate, formatVnd, isoToVnTime, vnDate } from "./time.js";
 
@@ -233,21 +233,31 @@ export function dueReminders(db: DB, now: Date, appName: string): Reminder[] {
     const deadline = isoToVnTime(round.voucher_deadline_at);
     const orders = db
       .prepare(
-        `SELECT o.id, o.user_id, o.total_amount, r.name AS restaurant_name FROM orders o JOIN restaurants r ON r.id=o.restaurant_id
+        `SELECT o.id, o.user_id, o.total_amount, o.restaurant_id, r.name AS restaurant_name FROM orders o JOIN restaurants r ON r.id=o.restaurant_id
          WHERE o.round_id=? AND o.status='active'
            AND NOT EXISTS (SELECT 1 FROM round_restaurant_closures c WHERE c.round_id=o.round_id AND c.restaurant_id=o.restaurant_id)`,
       )
-      .all(round.id) as { id: number; user_id: number; total_amount: number; restaurant_name: string }[];
+      .all(round.id) as { id: number; user_id: number; total_amount: number; restaurant_id: number; restaurant_name: string }[];
+    // Vouchers are pooled per restaurant: remind only for restaurants whose total is still short.
     const lines = new Map<number, string[]>();
     for (const o of orders) {
-      const st = orderPaymentState(db, o);
-      if (st.status !== "none" && st.status !== "short") continue;
-      const line = st.status === "none" ? `- ${o.restaurant_name}: chưa gửi ${formatVnd(st.total)}` : `- ${o.restaurant_name}: còn thiếu ${formatVnd(-st.diff)}`;
+      const pool = poolTotals(db, round.id, o.restaurant_id);
+      if (isCovered(pool.status)) continue;
+      const sent = (
+        db
+          .prepare(
+            `SELECT COALESCE(SUM(p.amount),0) s FROM payments p JOIN orders x ON x.id=p.order_id
+             WHERE x.round_id=? AND x.restaurant_id=? AND x.status='active' AND p.submitted_by=?`,
+          )
+          .get(round.id, o.restaurant_id, o.user_id) as { s: number }
+      ).s;
+      const mine = sent === 0 ? `bạn chưa gửi, đơn của bạn ${formatVnd(o.total_amount)}` : `bạn đã gửi ${formatVnd(sent)}, đơn của bạn ${formatVnd(o.total_amount)}`;
+      const line = `- ${o.restaurant_name}: quán còn thiếu ${formatVnd(-pool.diff)} (${mine})`;
       lines.set(o.user_id, [...(lines.get(o.user_id) ?? []), line]);
     }
     for (const r of recipients) {
       const l = lines.get(r.userId);
-      if (l) add("voucher", r, [`🧾 Nhắc gửi voucher cơm trưa ${day} (hạn ${deadline}):`, ...l, `Vào ${appName} → đơn của bạn để gửi ảnh voucher / chuyển khoản.`].join("\n"));
+      if (l) add("voucher", r, [`🧾 Nhắc gửi voucher cơm trưa ${day} (hạn ${deadline}):`, ...l, `Vào ${appName} để gửi ảnh voucher / chuyển khoản cho quán.`].join("\n"));
     }
   }
   return out;

@@ -12,8 +12,6 @@ import {
   type RoundTimes,
 } from "./time.js";
 
-export const MAX_RESTAURANTS_PER_DAY = 2;
-
 // ---------- row types ----------
 export type UserRow = {
   id: number;
@@ -585,6 +583,27 @@ export function listUserOrders(db: DB, roundId: number, userId: number) {
   ).map((o) => orderDto(db, o));
 }
 
+/** Who ordered where in a round (names only, no dishes): shown to everyone while ordering. */
+export function roundOrderers(db: DB, roundId: number) {
+  const rows = db
+    .prepare(
+      `SELECT o.restaurant_id, o.user_id, u.display_name, u.zalo_name, u.avatar_url FROM orders o JOIN users u ON u.id=o.user_id
+       WHERE o.round_id=? AND o.status='active' ORDER BY o.created_at, o.id`,
+    )
+    .all(roundId) as { restaurant_id: number; user_id: number; display_name: string | null; zalo_name: string | null; avatar_url: string | null }[];
+  const byRestaurant = new Map<number, { userId: number; name: string; avatarUrl: string | null }[]>();
+  for (const r of rows) {
+    const list = byRestaurant.get(r.restaurant_id) ?? [];
+    list.push({ userId: r.user_id, name: userName({ ...r, id: r.user_id }), avatarUrl: r.avatar_url });
+    byRestaurant.set(r.restaurant_id, list);
+  }
+  return {
+    /** Distinct people with at least one order. */
+    peopleCount: new Set(rows.map((r) => r.user_id)).size,
+    restaurants: [...byRestaurant.entries()].map(([restaurantId, people]) => ({ restaurantId, people })),
+  };
+}
+
 /**
  * Create or replace a user's order at one restaurant for a round.
  * `byAdmin` skips the time window (but never a finalized round) and records an audit entry.
@@ -610,12 +629,7 @@ export function upsertOrder(
   const items = p.input.items;
   if (!items.length) throw badRequest("empty_order", "Đơn phải có ít nhất 1 món");
 
-  const others = db
-    .prepare("SELECT COUNT(*) n FROM orders WHERE round_id=? AND user_id=? AND restaurant_id<>? AND status='active'")
-    .get(p.roundId, p.userId, p.restaurantId) as { n: number };
-  if (others.n >= MAX_RESTAURANTS_PER_DAY) {
-    throw conflict("too_many_restaurants", `Mỗi người chỉ được đặt tối đa ${MAX_RESTAURANTS_PER_DAY} quán mỗi ngày`);
-  }
+  // No limit on how many restaurants a person orders from (one order per restaurant).
 
   const resolved = items.map((it) => {
     const m = db.prepare("SELECT * FROM menu_items WHERE id=?").get(it.menuItemId) as MenuItemRow | undefined;

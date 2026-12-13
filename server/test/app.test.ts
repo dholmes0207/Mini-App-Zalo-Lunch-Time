@@ -167,18 +167,36 @@ describe("orders", () => {
     expect(today.data.myOrders[0].totalAmount).toBe(160000);
   });
 
-  it("allows at most 2 restaurants per person per day", async () => {
+  it("has no limit on how many restaurants a person orders from", async () => {
     const { rest, roundId } = await seed();
     clock = at("10:00");
     const put = (i: number) =>
       json("u1", "PUT", `/api/rounds/${roundId}/orders/${rest[i].id}`, { items: [{ menuItemId: rest[i].menu[0].id, quantity: 1 }] });
     expect((await put(0)).status).toBe(200);
     expect((await put(1)).status).toBe(200);
-    const third = await put(2);
-    expect(third.status).toBe(409);
-    expect(third.data.error.code).toBe("too_many_restaurants");
-    // updating an existing order is still fine
+    expect((await put(2)).status).toBe(200);
+    const today = await json("u1", "GET", `/api/today?date=${DATE}`);
+    expect(today.data.myOrders).toHaveLength(3);
+    // updating an existing order is still fine (still one order per restaurant)
     expect((await put(1)).status).toBe(200);
+  });
+
+  it("shows everyone how many people ordered and who, per restaurant", async () => {
+    const { rest, roundId } = await seed();
+    clock = at("10:00");
+    const order = (u: string, i: number) =>
+      json(u, "PUT", `/api/rounds/${roundId}/orders/${rest[i].id}`, { items: [{ menuItemId: rest[i].menu[0].id, quantity: 1 }] });
+    await order("u1", 0);
+    await order("u2", 0);
+    await order("u2", 1);
+    const today = (await json("u3", "GET", `/api/today?date=${DATE}`)).data; // u3 has not ordered, not an admin
+    expect(today.orderers.peopleCount).toBe(2);
+    const a = today.orderers.restaurants.find((r: any) => r.restaurantId === rest[0].id);
+    expect(a.people.map((p: any) => p.name)).toEqual(["u1", "u2"]);
+    const b = today.orderers.restaurants.find((r: any) => r.restaurantId === rest[1].id);
+    expect(b.people.map((p: any) => p.name)).toEqual(["u2"]);
+    // names only: no dishes or amounts of other people
+    expect(JSON.stringify(today.orderers)).not.toContain("50000");
   });
 
   it("cancel frees a restaurant slot", async () => {
