@@ -20,7 +20,7 @@ import RoundEditPage from "@/pages/admin/round";
 import SummaryPage from "@/pages/admin/summary";
 import UsersPage from "@/pages/admin/users";
 import VouchersPage from "@/pages/admin/vouchers";
-import PayPage from "@/pages/pay";
+import PayPage, { PayOrderRedirect } from "@/pages/pay";
 import PayHelpPage from "@/pages/pay-help";
 import HomePage from "@/pages/index";
 import JoinPage from "@/pages/join";
@@ -81,7 +81,8 @@ function Shell() {
         <Route path="/admin/restaurants/:id/menu-photo" element={<MenuPhotoPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/vouchers/:roundId" element={<VouchersPage />} />
-        <Route path="/pay/:orderId" element={<PayPage />} />
+        <Route path="/pay/:roundId/:restaurantId" element={<PayPage />} />
+        <Route path="/pay/:orderId" element={<PayOrderRedirect />} />
         <Route path="/pay-help/:roundId" element={<PayHelpPage />} />
       </AnimationRoutes>
       <Tabs />

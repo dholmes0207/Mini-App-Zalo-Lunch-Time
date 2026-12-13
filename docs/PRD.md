@@ -60,7 +60,7 @@
 - Vào app bằng tài khoản Zalo, theo cơ chế tester của Mini App.
 - Quản lý quán và thực đơn (có giá).
 - Mở đợt đặt món theo ngày, tự đóng theo giờ.
-- Đặt, sửa, huỷ đơn. Mỗi người tối đa 2 quán mỗi ngày.
+- Đặt, sửa, huỷ đơn. Mỗi người đặt bao nhiêu quán cũng được (mỗi quán một đơn).
 - Tổng hợp đơn theo quán, copy text và xuất Excel.
 - Tải ảnh voucher hoặc ảnh chuyển khoản, **tự đọc ảnh** (OCR và QR), người dùng xác nhận lại.
 - Gửi voucher hộ người khác cùng quán.
@@ -164,7 +164,7 @@ Mức ưu tiên: **P0** = bắt buộc cho MVP, **P1** = nên có trong MVP, **P
 |---|---|---|
 | F-ORDER-01 | Xem các quán mở hôm nay cùng thực đơn và giá | P0 |
 | F-ORDER-02 | Chọn món và số lượng, ghi chú cho từng món hoặc cả đơn. App **tự tính tổng tiền** | P0 |
-| F-ORDER-03 | Mỗi người tối đa **2 quán mỗi ngày**. Mỗi quán là một **đơn riêng** | P0 |
+| F-ORDER-03 | ~~Tối đa 2 quán mỗi ngày~~ → **không giới hạn số quán** (13/12/2026). Mỗi quán là một **đơn riêng** | P0 |
 | F-ORDER-04 | Sửa hoặc huỷ đơn **trước giờ khoá**. Đơn tạo hoặc sửa trong khoảng 10:30–10:40 bị đánh dấu **muộn** | P0 |
 | F-ORDER-05 | Sau giờ khoá: người dùng chỉ xem. **Admin** sửa được và mọi thay đổi được ghi lịch sử | P0 |
 | F-ORDER-06 | Màn hình "Đơn của tôi hôm nay": đơn, tổng tiền, trạng thái voucher, số tiền còn thiếu | P0 |
@@ -251,16 +251,16 @@ Các kiểm tra dưới đây dựa trên kết quả đọc ảnh và thông ti
 
 | ID | Quy tắc |
 |---|---|
-| BR-01 | Mỗi người **tối đa 2 đơn mỗi ngày**, mỗi đơn **một quán**, không được 2 đơn cùng một quán. |
+| BR-01 | Mỗi đơn **một quán**, không được 2 đơn cùng một quán; số quán mỗi ngày không giới hạn. |
 | BR-02 | Chỉ đặt được những quán và món đang mở trong đợt của ngày. |
 | BR-03 | Giá món được **ghi lại vào đơn tại thời điểm đặt**. Đổi giá sau đó không làm đơn cũ thay đổi. |
 | BR-04 | Từ lúc mở đến 10:30 thì đơn bình thường. Từ 10:30 đến 10:40 thì đơn **muộn**. Sau 10:40 thì **khoá**, chỉ admin được sửa. |
 | BR-05 | Mệnh giá voucher hợp lệ: **50.000đ** và **10.000đ**. |
-| BR-06 | Đã gửi = Σ(mệnh giá × số lượt) + Σ(tiền chuyển khoản) của các ảnh **gắn với đơn**, kể cả ảnh do người khác gửi hộ. |
-| BR-07 | Trạng thái: chưa có ảnh thì **Chưa gửi**. Đã gửi < giá đơn thì **Thiếu**. Đã gửi = giá đơn thì **Đủ**. Đã gửi > giá đơn thì **Thừa** (không hoàn lại). |
+| BR-06 | Voucher **gom theo quán**: Đã gửi của quán = Σ(mệnh giá × số lượt) + Σ(tiền chuyển khoản) của mọi ảnh gửi cho quán đó trong ngày, ai gửi cũng được. |
+| BR-07 | Trạng thái tính theo **cả quán**: chưa có ảnh thì **Chưa gửi**. Đã gửi < tổng đơn quán thì **Thiếu**. Bằng thì **Đủ**. Lớn hơn thì **Thừa** (không hoàn lại). |
 | BR-08 | Voucher phải **đúng quán của đơn**, kể cả voucher gửi hộ. |
 | BR-09 | Mỗi **mã voucher chỉ được gửi một lần** trong toàn hệ thống. |
-| BR-10 | Chỉ được gửi hộ cho người **có đơn cùng quán trong cùng ngày**. |
+| BR-10 | Ai cũng nộp hộ được cho một quán còn thiếu trong ngày, kể cả người không đặt quán đó. |
 | BR-11 | Ảnh gửi sau **18:30** bị đánh dấu **muộn** nhưng vẫn được nhận cho tới khi admin chốt ngày. |
 | BR-12 | Sau khi **chốt ngày**, mọi dữ liệu voucher của ngày đó bị khoá. Chỉ admin mở lại được, và có ghi lịch sử. |
 | BR-13 | Ảnh bị xoá sau **3 ngày**. Dữ liệu chữ được giữ lại vô thời hạn. |

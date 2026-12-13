@@ -9,8 +9,8 @@ docs/      PRD, nghiệp vụ, thiết kế
 ```
 
 **Trạng thái:**
-- **1a:** vào app bằng Zalo, quán & thực đơn, đợt theo ngày, đặt/sửa/huỷ đơn (tối đa 2 quán), tổng hợp và copy text gửi quán, admin sửa hoặc đặt hộ, quản lý thành viên.
-- **1b:** gửi ảnh voucher hoặc chuyển khoản, app tự đọc ảnh (QR + chữ, chạy trên điện thoại), gửi hộ, trạng thái Thiếu/Đủ/Thừa, nhắc 14:00, hạn 18:30, admin theo dõi/duyệt/sửa, copy danh sách nhắc, chốt ngày, ZIP ảnh theo quán, ảnh tự xoá sau 3 ngày.
+- **1a:** vào app bằng Zalo, quán & thực đơn, đợt theo ngày, đặt/sửa/huỷ đơn (không giới hạn số quán, ai cũng thấy ai đã đặt quán nào), tổng hợp và copy text gửi quán, admin sửa hoặc đặt hộ, quản lý thành viên.
+- **1b:** gửi ảnh voucher hoặc chuyển khoản, app tự đọc ảnh (QR + chữ, chạy trên điện thoại), voucher gom theo quán (người thừa bù người thiếu, ai cũng nộp hộ được), gửi nhiều ảnh một lần, trạng thái Thiếu/Đủ/Thừa theo quán, nhắc 14:00, hạn 18:30, admin theo dõi/duyệt/sửa, copy danh sách nhắc, chốt ngày, ZIP ảnh theo quán, ảnh tự xoá sau 3 ngày.
 
 ## 🚀 Deploy (Cloudflare, miễn phí, chạy 24/7)
 
@@ -90,6 +90,6 @@ cd server && npm run menu:import
 Nạp file vào CSDL (ví dụ khi chuyển sang hosting mới hoặc lỡ xoá DB). Lệnh này an toàn khi chạy nhiều lần: quán khớp theo tên, món khớp theo **tên + giá**, chỉ thêm hoặc cập nhật, **không xoá** gì.
 
 ## 4. Kiểm thử
-- `cd server && npm test`: 42 test (giờ mở/khoá, tối đa 2 quán, giá, tổng hợp, voucher, gửi hộ, chuyển khoản, chốt ngày, link ký, ZIP, xoá ảnh, xác minh token Zalo).
+- `cd server && npm test`: 76 test (giờ mở/khoá, không giới hạn số quán, ai đã đặt, gom voucher theo quán, giá, tổng hợp, voucher, gửi hộ, chuyển khoản, chốt ngày, link ký, ZIP, xoá ảnh, xác minh token Zalo).
 - `cd server && npm run typecheck`: kiểm tra kiểu cho cả bản Node và bản Worker.
 - `cd miniapp && npx -p typescript@5.6.3 tsc --noEmit -p . && npm run build`

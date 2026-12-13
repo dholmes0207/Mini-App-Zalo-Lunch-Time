@@ -2,11 +2,20 @@ import { chooseImage } from "zmp-sdk";
 
 /** Ask Zalo for one image (album or camera) and return it as a Blob. */
 export async function pickImageWithZalo(): Promise<Blob> {
-  const { filePaths } = await chooseImage({ count: 1, sourceType: ["album", "camera"] });
+  return (await pickImagesWithZalo(1))[0];
+}
+
+/** Ask Zalo for up to `count` images at once (album or camera). */
+export async function pickImagesWithZalo(count: number): Promise<Blob[]> {
+  const { filePaths } = await chooseImage({ count, sourceType: ["album", "camera"] });
   if (!filePaths?.length) throw new Error("Chưa chọn ảnh");
-  const res = await fetch(filePaths[0]);
-  if (!res.ok) throw new Error("Không đọc được ảnh đã chọn");
-  return res.blob();
+  return Promise.all(
+    filePaths.slice(0, count).map(async (path) => {
+      const res = await fetch(path);
+      if (!res.ok) throw new Error("Không đọc được ảnh đã chọn");
+      return res.blob();
+    }),
+  );
 }
 
 export function loadImage(blob: Blob): Promise<HTMLImageElement> {

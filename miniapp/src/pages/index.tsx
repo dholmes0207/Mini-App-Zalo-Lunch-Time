@@ -6,12 +6,10 @@ import { PayChip } from "@/components/payments";
 import { ZaloProfileCard } from "@/components/zalo-profile";
 import { Card, Chevron, Empty, ErrorBox, Loading, SectionTitle, StatusBadge, Thumb, useLoad, useNow } from "@/components/ui";
 import { del, fileUrl, get } from "@/lib/api";
-import { hhmm, longDate, untilText, vnd, vnToday } from "@/lib/format";
+import { hhmm, longDate, ordererNames, untilText, vnd, vnToday } from "@/lib/format";
 import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 import type { Order, Round, Today } from "@/lib/types";
-
-const MAX_RESTAURANTS = 2;
 
 /** Today's round: status, a timeline open → chốt → khoá with "now" on it, and what's left. */
 function RoundInfo({ round, now }: { round: Round; now: number }) {
@@ -125,12 +123,13 @@ function OrderCard({
       </div>
       {showPay && order.payment && (
         <div className="flex items-center justify-between gap-2 rounded-2xl bg-cream p-2.5">
-          <span className="text-sm">
-            <PayChip status={order.payment.status} diff={order.payment.diff} />
-            <span className="ml-2 text-xs text-ink-soft">{order.payment.payments.length} ảnh</span>
+          {/* vouchers are pooled per restaurant: show the restaurant's total, not only this order */}
+          <span className="min-w-0 text-sm">
+            <span className="mr-1.5 text-xs text-ink-soft">Cả quán</span>
+            <PayChip status={order.payment.pool.status} diff={order.payment.pool.status === "none" ? -order.payment.pool.total : order.payment.pool.diff} />
           </span>
           <Button size="small" variant={order.payment.closedAt ? "secondary" : "primary"} onClick={onPay}>
-            {order.payment.closedAt ? "Đã chốt · xem" : order.payment.payments.length ? "Xem / gửi thêm" : "Gửi voucher"}
+            {order.payment.closedAt ? "Đã chốt · xem" : order.payment.pool.paid > 0 ? "Xem / gửi thêm" : "Gửi voucher"}
           </Button>
         </div>
       )}
@@ -165,9 +164,11 @@ export default function HomePage() {
   const round = data?.round ?? null;
   const canOrder = round?.status === "open" || round?.status === "late";
   const orderedIds = new Set(data?.myOrders.map((o) => o.restaurantId));
-  const full = orderedIds.size >= MAX_RESTAURANTS;
+  const orderers = new Map(data?.orderers?.restaurants.map((r) => [r.restaurantId, r.people]) ?? []);
+  const peopleCount = data?.orderers?.peopleCount ?? 0;
   const afterLock = round?.status === "locked" || round?.status === "finalized";
-  const needVoucher = data?.myOrders.filter((o) => o.payment && (o.payment.status === "none" || o.payment.status === "short")) ?? [];
+  // pooled per restaurant: remind while the restaurant's total is not covered yet
+  const needVoucher = data?.myOrders.filter((o) => o.payment && (o.payment.pool.status === "none" || o.payment.pool.status === "short") && !o.payment.closedAt) ?? [];
   const showRemind = round?.status === "locked" && needVoucher.length > 0 && now >= Date.parse(round.remindFromAt);
   const pastDeadline = round ? now > Date.parse(round.voucherDeadlineAt) : false;
 
@@ -237,7 +238,7 @@ export default function HomePage() {
                     showPay={afterLock}
                     onEdit={() => navigate(`/order/${o.restaurantId}`)}
                     onCancel={() => cancel(o)}
-                    onPay={() => navigate(`/pay/${o.id}`)}
+                    onPay={() => navigate(`/pay/${o.roundId}/${o.restaurantId}`)}
                   />
                 ))}
               </section>
@@ -245,15 +246,16 @@ export default function HomePage() {
 
             {round.status === "locked" && (
               <Button variant="secondary" fullWidth onClick={() => navigate(`/pay-help/${round.id}`)}>
-                Gửi voucher hộ người khác
+                Nộp voucher hộ quán còn thiếu
               </Button>
             )}
 
             <section className="space-y-2">
-              <SectionTitle right={canOrder ? `tối đa ${MAX_RESTAURANTS} quán` : undefined}>Quán hôm nay</SectionTitle>
+              <SectionTitle right={peopleCount ? `👥 ${peopleCount} người đã đặt` : undefined}>Quán hôm nay</SectionTitle>
               {data!.restaurants.map((r) => {
                 const ordered = orderedIds.has(r.id);
-                const disabled = !canOrder || (full && !ordered);
+                const disabled = !canOrder;
+                const people = orderers.get(r.id) ?? [];
                 const photo = r.menu.find((m) => m.imageUrl)?.imageUrl;
                 const cheapest = Math.min(...r.menu.map((m) => m.price), Infinity);
                 return (
@@ -269,8 +271,12 @@ export default function HomePage() {
                       <span className="mt-0.5 block text-xs text-ink-soft">
                         {r.menu.length} món{Number.isFinite(cheapest) && <> · từ <b className="text-brand-600">{vnd(cheapest)}</b></>}
                       </span>
+                      {people.length > 0 && (
+                        <span className="mt-1 block truncate text-xs text-ink-soft">
+                          👥 <b className="text-ink">{people.length}</b> người: {ordererNames(people)}
+                        </span>
+                      )}
                       {ordered && <span className="mt-1.5 inline-block rounded-full bg-[#DDF3E4] px-2 py-0.5 text-[11px] font-semibold text-[#1F7A45]">✓ Đã đặt</span>}
-                      {!ordered && full && canOrder && <span className="mt-1.5 inline-block text-[11px] text-ink-faint">Đã đủ {MAX_RESTAURANTS} quán</span>}
                     </span>
                     <span className={`flex h-9 w-9 items-center justify-center rounded-full ${disabled ? "bg-[#F1ECE7] text-ink-faint" : "bg-brand-50 text-brand-600"}`}>
                       <Chevron />

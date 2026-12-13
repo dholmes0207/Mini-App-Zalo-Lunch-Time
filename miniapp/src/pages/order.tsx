@@ -6,11 +6,21 @@ import { ImageViewer } from "@/components/images";
 import { Card, ErrorBox, inputCls, Loading, SectionTitle, Stepper, Thumb, useLoad } from "@/components/ui";
 import { del, fileUrl, get, put } from "@/lib/api";
 import { vnd } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import type { Order, Restaurant, Round, Summary, Today } from "@/lib/types";
 
 type Line = { quantity: number; note: string };
 
-type Ctx = { round: Round; restaurant: Restaurant; existing: Order | null; userName?: string };
+type Ctx = {
+  round: Round;
+  restaurant: Restaurant;
+  existing: Order | null;
+  userName?: string;
+  /** Everyone who ordered at this restaurant so far (names only). */
+  people: { userId: number; name: string }[];
+  /** Distinct people who ordered anywhere today. */
+  peopleCount: number;
+};
 
 /**
  * Order screen for one restaurant.
@@ -23,6 +33,7 @@ export default function OrderPage() {
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
   const [confirm, confirmDialog] = useConfirm();
+  const { me } = useSession();
   const restaurantId = Number(params.restaurantId);
   const adminUserId = search.get("userId") ? Number(search.get("userId")) : null;
   const adminRoundId = search.get("roundId") ? Number(search.get("roundId")) : null;
@@ -38,13 +49,21 @@ export default function OrderPage() {
       if (!restaurant) throw new Error("Không tìm thấy quán");
       const rs = summary.restaurants.find((r) => r.restaurantId === restaurantId);
       const existing = rs?.orders.find((o) => o.userId === adminUserId) ?? null;
-      return { round: summary.round, restaurant, existing, userName: existing?.userName };
+      const people = (rs?.orders ?? []).map((o) => ({ userId: o.userId, name: o.userName }));
+      const peopleCount = new Set(summary.restaurants.reduce<number[]>((ids, r) => ids.concat(r.orders.map((o) => o.userId)), [])).size;
+      return { round: summary.round, restaurant, existing, userName: existing?.userName, people, peopleCount };
     }
     const today = await get<Today>("/api/today");
     if (!today.round) throw new Error("Hôm nay chưa có đợt đặt cơm");
     const restaurant = today.restaurants.find((r) => r.id === restaurantId);
     if (!restaurant) throw new Error("Quán này không mở bán hôm nay");
-    return { round: today.round, restaurant, existing: today.myOrders.find((o) => o.restaurantId === restaurantId) ?? null };
+    return {
+      round: today.round,
+      restaurant,
+      existing: today.myOrders.find((o) => o.restaurantId === restaurantId) ?? null,
+      people: today.orderers?.restaurants.find((r) => r.restaurantId === restaurantId)?.people ?? [],
+      peopleCount: today.orderers?.peopleCount ?? 0,
+    };
   }, [restaurantId, adminUserId, adminRoundId]);
 
   const [lines, setLines] = useState<Record<number, Line>>({});
@@ -138,6 +157,27 @@ export default function OrderPage() {
                   {menu.length} món{data.existing ? " · bạn đã đặt ở quán này" : ""}
                 </p>
               </div>
+            </Card>
+            <Card className="space-y-2 p-3">
+              <p className="text-sm">
+                👥 <b>{data.people.length}</b> người đã đặt quán này
+                {data.peopleCount > 0 && <span className="text-ink-soft"> · {data.peopleCount} người đặt hôm nay</span>}
+              </p>
+              {data.people.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {data.people.map((p) => (
+                    <span
+                      key={p.userId}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.userId === me?.id ? "bg-brand-50 text-brand-700" : "bg-[#F6F0EB] text-ink-soft"}`}
+                    >
+                      {p.name}
+                      {p.userId === me?.id && " (bạn)"}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-ink-soft">Chưa có ai đặt quán này.</p>
+              )}
             </Card>
             {!editable && <div className="rounded-2xl bg-[#F1ECE7] p-3 text-sm text-ink-soft">Hiện không thể đặt hoặc sửa đơn.</div>}
             {menu.length === 0 && <Card>Quán chưa có món nào.</Card>}
