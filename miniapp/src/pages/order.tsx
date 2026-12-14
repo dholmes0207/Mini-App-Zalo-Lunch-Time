@@ -5,12 +5,22 @@ import { useConfirm } from "@/components/confirm";
 import { ImageViewer } from "@/components/images";
 import { Card, ErrorBox, inputCls, Loading, SectionTitle, Stepper, Thumb, useLoad } from "@/components/ui";
 import { del, fileUrl, get, put } from "@/lib/api";
-import { vnd } from "@/lib/format";
+import { dishList, vnd } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import type { Order, Restaurant, Round, Summary, Today } from "@/lib/types";
 
 type Line = { quantity: number; note: string };
 
-type Ctx = { round: Round; restaurant: Restaurant; existing: Order | null; userName?: string };
+type Ctx = {
+  round: Round;
+  restaurant: Restaurant;
+  existing: Order | null;
+  userName?: string;
+  /** Everyone who ordered at this restaurant so far, with their dishes (no prices). */
+  people: { userId: number; name: string; items: { menuItemId: number | null; name: string; quantity: number }[] }[];
+  /** Distinct people who ordered anywhere today. */
+  peopleCount: number;
+};
 
 /**
  * Order screen for one restaurant.
@@ -23,6 +33,7 @@ export default function OrderPage() {
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
   const [confirm, confirmDialog] = useConfirm();
+  const { me } = useSession();
   const restaurantId = Number(params.restaurantId);
   const adminUserId = search.get("userId") ? Number(search.get("userId")) : null;
   const adminRoundId = search.get("roundId") ? Number(search.get("roundId")) : null;
@@ -38,13 +49,25 @@ export default function OrderPage() {
       if (!restaurant) throw new Error("Không tìm thấy quán");
       const rs = summary.restaurants.find((r) => r.restaurantId === restaurantId);
       const existing = rs?.orders.find((o) => o.userId === adminUserId) ?? null;
-      return { round: summary.round, restaurant, existing, userName: existing?.userName };
+      const people = (rs?.orders ?? []).map((o) => ({
+        userId: o.userId,
+        name: o.userName,
+        items: o.items.map((i) => ({ menuItemId: i.menuItemId, name: i.name, quantity: i.quantity })),
+      }));
+      const peopleCount = new Set(summary.restaurants.reduce<number[]>((ids, r) => ids.concat(r.orders.map((o) => o.userId)), [])).size;
+      return { round: summary.round, restaurant, existing, userName: existing?.userName, people, peopleCount };
     }
     const today = await get<Today>("/api/today");
     if (!today.round) throw new Error("Hôm nay chưa có đợt đặt cơm");
     const restaurant = today.restaurants.find((r) => r.id === restaurantId);
     if (!restaurant) throw new Error("Quán này không mở bán hôm nay");
-    return { round: today.round, restaurant, existing: today.myOrders.find((o) => o.restaurantId === restaurantId) ?? null };
+    return {
+      round: today.round,
+      restaurant,
+      existing: today.myOrders.find((o) => o.restaurantId === restaurantId) ?? null,
+      people: today.orderers?.restaurants.find((r) => r.restaurantId === restaurantId)?.people ?? [],
+      peopleCount: today.orderers?.peopleCount ?? 0,
+    };
   }, [restaurantId, adminUserId, adminRoundId]);
 
   const [lines, setLines] = useState<Record<number, Line>>({});
@@ -70,6 +93,13 @@ export default function OrderPage() {
     // show hidden items only if they're already in the order (admin editing old orders)
     return data.restaurant.menu.filter((m) => m.isActive || lines[m.id]?.quantity);
   }, [data, lines]);
+
+  /** How many portions of each dish have been ordered here so far, so people can follow each other's picks. */
+  const portions = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const p of data?.people ?? []) for (const i of p.items) if (i.menuItemId !== null) m.set(i.menuItemId, (m.get(i.menuItemId) ?? 0) + i.quantity);
+    return m;
+  }, [data]);
 
   const total = menu.reduce((s, m) => s + m.price * (lines[m.id]?.quantity ?? 0), 0);
   const count = Object.values(lines).reduce((s, l) => s + l.quantity, 0);
@@ -139,6 +169,27 @@ export default function OrderPage() {
                 </p>
               </div>
             </Card>
+            <Card className="space-y-2 p-3">
+              <p className="text-sm">
+                👥 <b>{data.people.length}</b> người đã đặt quán này
+                {data.peopleCount > 0 && <span className="text-ink-soft"> · {data.peopleCount} người đặt hôm nay</span>}
+              </p>
+              {data.people.length > 0 ? (
+                <ul className="divide-y divide-[#F1ECE7] text-sm">
+                  {data.people.map((p) => (
+                    <li key={p.userId} className="py-1.5">
+                      <span className={`font-semibold ${p.userId === me?.id ? "text-brand-700" : ""}`}>
+                        {p.name}
+                        {p.userId === me?.id && " (bạn)"}
+                      </span>
+                      <span className="text-ink-soft">: {dishList(p.items)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-ink-soft">Chưa có ai đặt quán này.</p>
+              )}
+            </Card>
             {!editable && <div className="rounded-2xl bg-[#F1ECE7] p-3 text-sm text-ink-soft">Hiện không thể đặt hoặc sửa đơn.</div>}
             {menu.length === 0 && <Card>Quán chưa có món nào.</Card>}
             {menu.length > 0 && <SectionTitle>Thực đơn</SectionTitle>}
@@ -156,6 +207,11 @@ export default function OrderPage() {
                         {m.name} {!m.isActive && <span className="text-xs font-normal text-ink-faint">(đã ẩn)</span>}
                       </p>
                       {m.description && <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{m.description}</p>}
+                      {!!portions.get(m.id) && (
+                        <span className="mt-1 inline-block self-start rounded-full bg-[#F6F0EB] px-2 py-0.5 text-[11px] font-medium text-ink-soft">
+                          👥 đã đặt {portions.get(m.id)} suất
+                        </span>
+                      )}
                       <div className="mt-auto flex items-end justify-between gap-2 pt-2">
                         <span className="tabular text-base font-extrabold text-brand-600">{vnd(m.price)}</span>
                         {editable ? (

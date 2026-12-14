@@ -172,6 +172,70 @@ describe("submitting vouchers", () => {
   });
 });
 
+async function uploadPool(user: string, roundId: number, restaurantId: number, fields: Record<string, string | number>) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, String(v));
+  fd.append("image", new File([JPEG], "v.jpg", { type: "image/jpeg" }));
+  const res = await app.request(`/api/rounds/${roundId}/restaurants/${restaurantId}/payments`, { method: "POST", headers: H(user), body: fd });
+  return { status: res.status, data: (await res.json()) as any };
+}
+
+describe("vouchers pooled per restaurant", () => {
+  it("counts the restaurant total, so one person's extra covers another's shortfall", async () => {
+    const s = await setup(); // Quán A: u1 70k + u2 50k = 120k
+    await upload("u1", s.o1, voucher(50000));
+    await upload("u2", s.o2, voucher(50000));
+    let pool = (await json("u2", "GET", `/api/rounds/${s.roundId}/restaurants/${s.A}/payments`)).data.pool;
+    expect(pool).toMatchObject({ total: 120000, paid: 100000, diff: -20000, status: "short", orderCount: 2 });
+    // u2 sends 2×10k more for the restaurant: u2 is "over" on their own, u1 still short, but the restaurant is covered
+    expect((await uploadPool("u2", s.roundId, s.A, voucher(10000, { usesCount: 2 }))).status).toBe(201);
+    pool = (await json("u1", "GET", `/api/rounds/${s.roundId}/restaurants/${s.A}/payments`)).data.pool;
+    expect(pool).toMatchObject({ paid: 120000, diff: 0, status: "exact" });
+    expect(pool.people).toEqual([
+      expect.objectContaining({ userName: "u1", orderTotal: 70000, sent: 50000 }),
+      expect.objectContaining({ userName: "u2", orderTotal: 50000, sent: 70000 }),
+    ]);
+    const ov = (await json("admin", "GET", `/api/admin/rounds/${s.roundId}/vouchers`)).data;
+    const a = ov.restaurants.find((r: any) => r.restaurantId === s.A);
+    expect(a).toMatchObject({ poolStatus: "exact", diff: 0, notDone: 0 });
+    expect(ov.remindText).not.toContain("Quán A");
+    expect(ov.remindText).toContain("Quán B");
+    // the home screen shows the restaurant status on each order
+    const today = (await json("u1", "GET", `/api/today?date=${DATE}`)).data;
+    expect(today.myOrders[0].payment.pool).toMatchObject({ status: "exact", diff: 0 });
+  });
+
+  it("lets someone who did not order there send for the restaurant, stored on the most short order", async () => {
+    const s = await setup();
+    await upload("u2", s.o2, voucher(50000)); // u2 covered, u1 owes 70k
+    const r = await uploadPool("u3", s.roundId, s.A, voucher(50000)); // u3 ordered at B only
+    expect(r.status).toBe(201);
+    expect(r.data.orderId).toBe(s.o1);
+    const pool = (await json("u3", "GET", `/api/rounds/${s.roundId}/restaurants/${s.A}/payments`)).data;
+    expect(pool.myOrder).toBeNull();
+    expect(pool.pool).toMatchObject({ paid: 100000, diff: -20000 });
+    expect(pool.pool.people.at(-1)).toMatchObject({ userName: "u3", orderId: null, orderTotal: 0, sent: 50000 });
+    // voucher name must still match the restaurant
+    const wrong = await uploadPool("u3", s.roundId, s.A, voucher(10000, { ocrRestaurantName: "Quán B" }));
+    expect(wrong.data.error.code).toBe("wrong_restaurant");
+    // list of pools for "nộp hộ"
+    const pools = (await json("u3", "GET", `/api/rounds/${s.roundId}/pools`)).data;
+    expect(pools.map((p: any) => [p.restaurantName, p.diff])).toEqual([
+      ["Quán A", -20000],
+      ["Quán B", -50000],
+    ]);
+  });
+
+  it("sends own pool vouchers to the sender's own order, and refuses restaurants without orders or not in the round", async () => {
+    const s = await setup();
+    const r = await uploadPool("u2", s.roundId, s.A, voucher(50000));
+    expect(r.data.orderId).toBe(s.o2);
+    const c = await json("admin", "POST", "/api/admin/restaurants", { name: "Quán C" });
+    expect((await uploadPool("u2", s.roundId, c.data.id, voucher(50000))).status).toBe(404);
+    expect((await json("u2", "GET", `/api/rounds/${s.roundId}/restaurants/${c.data.id}/payments`)).status).toBe(404);
+  });
+});
+
 describe("admin: overview, finalize, files", () => {
   it("overview lists only people who ordered and builds the reminder text", async () => {
     const s = await setup();
@@ -180,8 +244,10 @@ describe("admin: overview, finalize, files", () => {
     await upload("u2", s.o2, voucher(50000));
     const ov = await json("admin", "GET", `/api/admin/rounds/${s.roundId}/vouchers`);
     expect(ov.data.counts).toMatchObject({ orders: 3, none: 1, short: 1, done: 1 });
-    expect(ov.data.remindText).toContain("u1 (Quán A): còn thiếu 20.000đ");
-    expect(ov.data.remindText).toContain("u3 (Quán B): chưa gửi 50.000đ");
+    expect(ov.data.remindText).toContain("Quán A: còn thiếu 20.000đ");
+    expect(ov.data.remindText).toContain("- u1: đã gửi 50.000đ / đơn 70.000đ");
+    expect(ov.data.remindText).toContain("Quán B: còn thiếu 50.000đ");
+    expect(ov.data.remindText).toContain("- u3: chưa gửi (đơn 50.000đ)");
     expect(ov.data.remindText).not.toContain("u2");
     expect(ov.data.remindText).not.toContain("nobody");
     const a = ov.data.restaurants.find((r: any) => r.restaurantId === s.A);

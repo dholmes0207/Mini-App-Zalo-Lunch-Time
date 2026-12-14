@@ -138,7 +138,7 @@ Backend mới có **CSDL trống**, và **người đầu tiên mở app sẽ t�
 
 | Giờ | Ai | Làm gì |
 |---|---|---|
-| 09:45–10:30 | Mọi người | Đặt món (tối đa 2 quán) |
+| 09:45–10:30 | Mọi người | Đặt món (không giới hạn số quán) |
 | 10:30–10:40 | | Vẫn đặt được nhưng đơn bị đánh dấu "muộn" |
 | Sau 10:40 | Admin | **Quản lý → Tổng hợp đơn → Copy text gửi quán**, gạt "Đã gửi" |
 | Sau khi nhận đồ | Mọi người | Trang chủ → **Gửi voucher** → chọn ảnh → app tự đọc → kiểm tra lại → **Gửi** |

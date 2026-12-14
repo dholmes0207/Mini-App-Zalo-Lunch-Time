@@ -131,7 +131,7 @@ describe("Zalo Bot reminders", () => {
     // voucher: u1 has an unpaid order
     at("14:05");
     await app.botTick();
-    expect(sent).toEqual([{ chatId: "chat-u1", text: expect.stringContaining("Quán A: chưa gửi 40.000đ") }]);
+    expect(sent).toEqual([{ chatId: "chat-u1", text: expect.stringContaining("Quán A: quán còn thiếu 40.000đ (bạn chưa gửi") }]);
   });
 
   it("TẮT mutes reminders; the monthly guard stops sending", async () => {

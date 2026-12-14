@@ -87,3 +87,15 @@ export function parsePrice(s: string): number | null {
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(k ? n * 1000 : n);
 }
+
+/** "An, Bình, Chi +2" – who ordered at a restaurant. */
+export function ordererNames(people: { name: string }[], max = 3) {
+  const shown = people.slice(0, max).map((p) => p.name);
+  return people.length > max ? `${shown.join(", ")} +${people.length - max}` : shown.join(", ");
+}
+
+/** "Cơm gà x2, Bún bò x1" */
+export function dishList(items: { name: string; quantity: number }[], max = 99) {
+  const shown = items.slice(0, max).map((i) => `${i.name} x${i.quantity}`);
+  return items.length > max ? `${shown.join(", ")}, +${items.length - max} món` : shown.join(", ");
+}

@@ -11,9 +11,10 @@
 - Mỗi quán có **thực đơn cố định kèm giá** (menu của quán), ít khi thay đổi; admin thêm/bớt món được.
 - Admin **thêm quán mới** khi có liên hệ; **ẩn/mở** quán và món.
 - Mỗi ngày admin chọn các quán mở bán (thường 2–4 quán).
+- Khi đặt món, **mọi người** (không chỉ admin) thấy số người đã đặt, tên người đặt và **món từng người đặt** ở mỗi quán, để xem theo (không hiện giá, số tiền hay ghi chú của người khác).
 
 ## Đặt món
-- Mỗi người đặt **tối đa 2 quán/ngày**, mỗi quán là 1 đơn; nhiều món, số lượng tùy ý, có ghi chú. App tự tính tổng tiền.
+- Mỗi người đặt **bao nhiêu quán cũng được** (bỏ giới hạn 2 quán từ 13/12/2026), mỗi quán là 1 đơn; nhiều món, số lượng tùy ý, có ghi chú. App tự tính tổng tiền.
 - Khung giờ mặc định **09:45 → 10:30**, **gia hạn tới 10:40** (đơn sau 10:30 đánh dấu "muộn"); sau 10:40 **khóa hẳn**. Admin chỉnh được giờ từng ngày.
 - Trước giờ đóng người dùng được sửa/hủy. Sau giờ đóng chỉ **admin** sửa, có ghi lịch sử.
 - Có thể nhiều admin; admin đặt món như người dùng thường. Quyền admin lưu trong app (không dựa vào vai trò Zalo).
@@ -21,6 +22,7 @@
 
 ## Tổng hợp & gửi quán
 - Danh sách đơn theo quán, nút **Copy text** để dán vào Zalo + **xuất Excel**.
+- Chia sẻ / copy có **2 chế độ**: **gửi quán** (ẩn tên người đặt, chỉ món + ghi chú) và **vào nhóm** (có tên).
 
 ## Voucher
 - Là **e-voucher công ty cấp cho CBNV**, "thanh toán 100% giá trị hóa đơn".
@@ -33,6 +35,8 @@
   - hoặc **chuyển khoản cho quán**, rồi tải **ảnh chuyển khoản** lên như voucher.
 - Voucher (kể cả gửi hộ) **phải đúng tên quán của đơn**.
 - Trạng thái đơn: Chưa gửi → Thiếu X đ → Đủ → Thừa.
+- **Gom voucher theo quán (13/12/2026):** không bắt mỗi người tự đủ nữa. Chỉ cần **tổng voucher + chuyển khoản của cả quán ≥ tổng đơn của quán**; người thừa bù cho người thiếu. App hiện "quán còn thiếu X đ" cho mọi người, kể cả người không đặt quán đó, để ai cũng nộp hộ được. Nhắc gửi voucher chỉ cho quán còn thiếu.
+- Gửi được **nhiều ảnh một lần** (tối đa 10), mỗi ảnh vẫn được đọc và kiểm tra riêng.
 - **Đọc ảnh tự động ngay từ giai đoạn 1**: app đọc mã (QR), mệnh giá, số lượt, quán, thời gian → điền sẵn, **người dùng xác nhận/sửa**. Dùng mã voucher để chặn gửi trùng.
 - Hạn chót gửi **18:30**; **nhắc từ 14:00**. Sau giờ hạn vẫn nhận nhưng đánh dấu "muộn".
 - Được xóa/thay ảnh cho tới khi **admin chốt đơn** trong ngày; sau đó khóa.

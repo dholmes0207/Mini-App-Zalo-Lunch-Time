@@ -3,34 +3,45 @@ import { Header, Icon, Page, useNavigate, useParams } from "zmp-ui";
 import { PayChip } from "@/components/payments";
 import { Card, Empty, ErrorBox, Loading, useLoad } from "@/components/ui";
 import { get } from "@/lib/api";
-import type { PayableOrder } from "@/lib/types";
+import { vnd } from "@/lib/format";
+import type { RoundPool } from "@/lib/types";
 
-/** Pick whose order to send a voucher for ("gửi hộ"). */
+/** Pick a restaurant to send vouchers for ("nộp hộ"): vouchers are pooled per restaurant. */
 export default function PayHelpPage() {
   const { roundId } = useParams();
   const navigate = useNavigate();
-  const { data, error, loading, reload } = useLoad(() => get<PayableOrder[]>(`/api/rounds/${roundId}/payable-orders`), [roundId]);
-  const groups = new Map<string, PayableOrder[]>();
-  for (const o of (data ?? []).filter((x) => !x.closed)) groups.set(o.restaurantName, [...(groups.get(o.restaurantName) ?? []), o]);
+  const { data, error, loading, reload } = useLoad(() => get<RoundPool[]>(`/api/rounds/${roundId}/pools`), [roundId]);
+  const open = (data ?? []).filter((p) => !p.closed);
+  // most short first
+  open.sort((a, b) => a.diff - b.diff);
 
   return (
     <Page className="has-header bg-cream pb-10">
-      <Header title="Gửi voucher hộ" />
+      <Header title="Nộp voucher hộ" />
       <div className="space-y-4 p-4">
-        <p className="text-sm text-ink-soft">Chọn người bạn muốn gửi voucher hộ. Voucher phải dùng đúng quán của đơn đó.</p>
+        <p className="text-sm text-ink-soft">
+          Voucher gom chung theo quán: chỉ cần tổng của quán đủ tiền. Chọn quán còn thiếu để nộp hộ, voucher phải dùng đúng quán đó.
+        </p>
         {loading && !data && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}
-        {data?.length === 0 && <Empty>Chưa có đơn nào.</Empty>}
-        {[...groups.entries()].map(([name, orders]) => (
-          <Card key={name}>
-            <p className="mb-1 font-semibold">{name}</p>
+        {data && open.length === 0 && <Empty>Không còn quán nào nhận voucher.</Empty>}
+        {open.length > 0 && (
+          <Card>
             <ul className="divide-y">
-              {orders.map((o) => (
-                <li key={o.orderId}>
-                  <button className="flex w-full items-center justify-between py-3 text-left" onClick={() => navigate(`/pay/${o.orderId}`)}>
-                    <span className="text-sm">{o.userName}</span>
-                    <span className="flex items-center gap-2">
-                      <PayChip status={o.status} diff={o.status === "none" ? -o.total : o.diff} />
+              {open.map((p) => (
+                <li key={p.restaurantId}>
+                  <button
+                    className="flex w-full items-center justify-between gap-2 py-3 text-left"
+                    onClick={() => navigate(`/pay/${roundId}/${p.restaurantId}`)}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{p.restaurantName}</span>
+                      <span className="text-xs text-ink-soft">
+                        {p.orderCount} đơn · {vnd(p.total)} · đã gửi {vnd(p.paid)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <PayChip status={p.status} diff={p.status === "none" ? -p.total : p.diff} />
                       <Icon icon="zi-chevron-right" />
                     </span>
                   </button>
@@ -38,7 +49,7 @@ export default function PayHelpPage() {
               ))}
             </ul>
           </Card>
-        ))}
+        )}
       </div>
     </Page>
   );

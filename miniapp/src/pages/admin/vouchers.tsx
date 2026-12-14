@@ -212,8 +212,9 @@ export default function VouchersPage() {
             </div>
 
             {data.restaurants.map((r) => {
+              const poolDone = r.poolStatus === "exact" || r.poolStatus === "over";
               const orders = r.orders.filter((o) =>
-                filter === "todo" ? o.status === "none" || o.status === "short" : filter === "flagged" ? o.flags.length > 0 : true,
+                filter === "todo" ? !poolDone && o.sent < o.total : filter === "flagged" ? o.flags.length > 0 : true,
               );
               return (
                 <Card key={r.restaurantId} className="space-y-3">
@@ -221,13 +222,18 @@ export default function VouchersPage() {
                     <div>
                       <p className="text-lg font-semibold">{r.restaurantName}</p>
                       <p className="text-xs text-ink-soft">
-                        {r.orderCount} đơn · {vnd(r.orderTotal)} · {r.notDone} chưa đủ
+                        {r.orderCount} đơn · {vnd(r.orderTotal)} · đã gửi {vnd(r.paidTotal)}
                       </p>
                     </div>
+                    <PayChip status={r.poolStatus} diff={r.poolStatus === "none" ? -r.orderTotal : r.diff} />
                   </div>
                   <div className="flex items-center justify-between rounded-lg bg-orange-50 px-3 py-2">
                     <span className="text-sm">
-                      {r.closedAt ? "✅ Đã chốt voucher quán này" : r.notDone ? `Chốt sớm quán này (còn ${r.notDone} đơn chưa đủ)` : "Đủ rồi – chốt để gửi quán"}
+                      {r.closedAt
+                        ? "✅ Đã chốt voucher quán này"
+                        : poolDone
+                          ? "Quán đủ rồi – chốt để gửi quán"
+                          : `Chốt sớm quán này (quán còn thiếu ${vnd(-r.diff)})`}
                     </span>
                     <Toggle checked={!!r.closedAt} disabled={finalized} onChange={(v: boolean) => closeRestaurant(r.restaurantId, r.restaurantName, v)} />
                   </div>
@@ -250,20 +256,20 @@ export default function VouchersPage() {
                     <div key={o.orderId} className="rounded-xl border border-gray-100 p-3">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{o.userName}</span>
-                        <PayChip status={o.status} diff={o.status === "none" ? -o.total : o.diff} />
+                        <span className="text-xs text-ink-soft">
+                          Đơn {vnd(o.total)} · tự gửi {vnd(o.sent)}
+                        </span>
                       </div>
-                      <p className="text-xs text-ink-soft">
-                        Đơn {vnd(o.total)} · đã gửi {vnd(o.paid)}
-                      </p>
+                      {o.paid !== o.sent && <p className="text-xs text-ink-soft">Ảnh lưu ở đơn này: {vnd(o.paid)} (có ảnh nộp hộ)</p>}
                       <PaymentList payments={o.payments} onEdit={setEditing} onDelete={finalized || r.closedAt ? undefined : remove} />
-                      {!finalized && !r.closedAt && (
-                        <button className="text-xs font-medium text-brand-500" onClick={() => navigate(`/pay/${o.orderId}`)}>
-                          + Thêm ảnh cho đơn này
-                        </button>
-                      )}
                     </div>
                   ))}
                   {orders.length === 0 && <p className="text-sm text-ink-soft">Không có đơn nào trong bộ lọc này.</p>}
+                  {!finalized && !r.closedAt && (
+                    <Button size="small" variant="secondary" fullWidth onClick={() => navigate(`/pay/${roundId}/${r.restaurantId}`)}>
+                      + Gửi ảnh cho quán này
+                    </Button>
+                  )}
                 </Card>
               );
             })}

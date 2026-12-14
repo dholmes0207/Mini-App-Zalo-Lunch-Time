@@ -100,7 +100,36 @@ export type PaymentState = {
   payments: Payment[];
   /** Admin closed vouchers for this order's restaurant (no more sending / deleting). */
   closedAt: string | null;
+  /** Vouchers are pooled per restaurant: everything sent for the restaurant vs. all its orders. */
+  pool: PoolTotals;
 };
+
+export type PoolTotals = { total: number; paid: number; diff: number; status: PayStatus; orderCount: number };
+
+/** Someone in a restaurant's pool: an orderer (orderId set) or a helper who only sent vouchers. */
+export type PoolPerson = { userId: number; userName: string; orderId: number | null; orderTotal: number; sent: number };
+
+export type RestaurantPool = PoolTotals & {
+  roundId: number;
+  restaurantId: number;
+  restaurantName: string;
+  closedAt: string | null;
+  people: PoolPerson[];
+  payments: Payment[];
+};
+
+export type RoundPool = PoolTotals & { restaurantId: number; restaurantName: string; closed: boolean };
+
+export type RestaurantPayments = {
+  round: Round;
+  pool: RestaurantPool;
+  myOrder: Order | null;
+  restaurantQr: { voucherQrUrl: string | null; payQrUrl: string | null };
+};
+
+export type OrdererItem = { menuItemId: number | null; name: string; quantity: number };
+export type Orderer = { userId: number; name: string; avatarUrl: string | null; items: OrdererItem[] };
+export type Orderers = { peopleCount: number; restaurants: { restaurantId: number; people: Orderer[]; dishes: OrdererItem[] }[] };
 
 export type Order = {
   id: number;
@@ -124,6 +153,8 @@ export type Today = {
   round: Round | null;
   restaurants: Restaurant[];
   myOrders: Order[];
+  /** Who ordered where (names only), visible to everyone. */
+  orderers: Orderers;
 };
 
 export type RestaurantSummary = {
@@ -135,7 +166,10 @@ export type RestaurantSummary = {
   totalPortions: number;
   totalAmount: number;
   orders: (Order & { userName: string })[];
+  /** To share in the team group: with names. */
   text: string;
+  /** To send to the restaurant: same dishes and notes, no names. */
+  textForRestaurant: string;
 };
 
 export type Summary = {
@@ -182,6 +216,10 @@ export type VoucherOverview = {
     closedAt: string | null;
     orderCount: number;
     orderTotal: number;
+    paidTotal: number;
+    diff: number;
+    poolStatus: PayStatus;
+    people: PoolPerson[];
     count50: number;
     count10: number;
     voucherTotal: number;
@@ -189,6 +227,7 @@ export type VoucherOverview = {
     imageCount: number;
     notDone: number;
     text: string;
-    orders: (PaymentState & { orderId: number; userId: number; userName: string; restaurantId: number })[];
+    /** sent = what this person sent themselves for the restaurant (wherever it is stored). */
+    orders: (PaymentState & { orderId: number; userId: number; userName: string; restaurantId: number; sent: number })[];
   }[];
 };

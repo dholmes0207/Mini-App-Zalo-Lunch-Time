@@ -125,7 +125,114 @@ export function orderPaymentState(db: DB, order: { id: number; total_amount?: nu
   const status: PayStatus = rows.length === 0 ? "none" : diff < 0 ? "short" : diff === 0 ? "exact" : "over";
   const payments = rows.map((r) => paymentDto(db, r));
   const flags = [...new Set(payments.flatMap((p) => p.flags))];
-  return { total, paid, diff, status, flags, payments, closedAt: orderClosedAt(db, order.id) };
+  const o = db.prepare("SELECT round_id, restaurant_id FROM orders WHERE id=?").get(order.id) as { round_id: number; restaurant_id: number } | undefined;
+  const pool = o ? poolTotals(db, o.round_id, o.restaurant_id) : { total, paid, diff, status, orderCount: 1 };
+  return { total, paid, diff, status, flags, payments, closedAt: orderClosedAt(db, order.id), pool };
+}
+
+export const isCovered = (s: PayStatus) => s === "exact" || s === "over";
+
+/**
+ * Vouchers are pooled per restaurant: what counts is that all vouchers / transfers sent for a restaurant
+ * cover the sum of its orders (some people send more, some less). Totals only, cheap.
+ */
+export function poolTotals(db: DB, roundId: number, restaurantId: number) {
+  const o = db
+    .prepare("SELECT COALESCE(SUM(total_amount),0) total, COUNT(*) n FROM orders WHERE round_id=? AND restaurant_id=? AND status='active'")
+    .get(roundId, restaurantId) as { total: number; n: number };
+  const p = db
+    .prepare(
+      `SELECT COALESCE(SUM(p.amount),0) paid, COUNT(p.id) n FROM payments p JOIN orders o ON o.id=p.order_id
+       WHERE o.round_id=? AND o.restaurant_id=? AND o.status='active'`,
+    )
+    .get(roundId, restaurantId) as { paid: number; n: number };
+  const diff = p.paid - o.total;
+  const status: PayStatus = p.n === 0 ? "none" : diff < 0 ? "short" : diff === 0 ? "exact" : "over";
+  return { total: o.total, paid: p.paid, diff, status, orderCount: o.n };
+}
+export type PoolTotals = ReturnType<typeof poolTotals>;
+
+/**
+ * One restaurant's pool in detail: totals, everyone who ordered there (with what they sent themselves),
+ * helpers who sent vouchers without ordering there, and every voucher / transfer of the pool.
+ */
+export function restaurantPool(db: DB, roundId: number, restaurantId: number) {
+  const rest = db.prepare("SELECT id, name FROM restaurants WHERE id=?").get(restaurantId) as { id: number; name: string } | undefined;
+  if (!rest || !db.prepare("SELECT 1 FROM round_restaurants WHERE round_id=? AND restaurant_id=?").get(roundId, restaurantId)) {
+    throw notFound("Quán không có trong đợt này");
+  }
+  const orders = db
+    .prepare(
+      `SELECT o.id, o.user_id, o.total_amount, u.display_name, u.zalo_name FROM orders o JOIN users u ON u.id=o.user_id
+       WHERE o.round_id=? AND o.restaurant_id=? AND o.status='active' ORDER BY o.created_at, o.id`,
+    )
+    .all(roundId, restaurantId) as { id: number; user_id: number; total_amount: number; display_name: string | null; zalo_name: string | null }[];
+  const rows = db
+    .prepare(
+      `SELECT p.* FROM payments p JOIN orders o ON o.id=p.order_id
+       WHERE o.round_id=? AND o.restaurant_id=? AND o.status='active' ORDER BY p.id`,
+    )
+    .all(roundId, restaurantId) as PaymentRow[];
+  const payments = rows.map((r) => paymentDto(db, r));
+  const sentBy = new Map<number, number>();
+  for (const p of payments) sentBy.set(p.submittedBy, (sentBy.get(p.submittedBy) ?? 0) + p.amount);
+  const people = orders.map((o) => ({
+    userId: o.user_id,
+    userName: userName({ ...o, id: o.user_id }),
+    orderId: o.id as number | null,
+    orderTotal: o.total_amount,
+    sent: sentBy.get(o.user_id) ?? 0,
+  }));
+  for (const p of payments) {
+    if (people.some((x) => x.userId === p.submittedBy)) continue;
+    people.push({ userId: p.submittedBy, userName: p.submittedByName, orderId: null, orderTotal: 0, sent: sentBy.get(p.submittedBy) ?? 0 });
+  }
+  return {
+    roundId,
+    restaurantId,
+    restaurantName: rest.name,
+    closedAt: restaurantClosedAt(db, roundId, restaurantId),
+    ...poolTotals(db, roundId, restaurantId),
+    people,
+    payments,
+  };
+}
+export type RestaurantPool = ReturnType<typeof restaurantPool>;
+
+/** Every restaurant of a round with its pool totals (for "nộp hộ" – help any restaurant that is still short). */
+export function roundPools(db: DB, roundId: number) {
+  getRound(db, roundId);
+  const rs = db
+    .prepare(`SELECT r.id, r.name FROM round_restaurants rr JOIN restaurants r ON r.id=rr.restaurant_id WHERE rr.round_id=? ORDER BY r.name`)
+    .all(roundId) as { id: number; name: string }[];
+  return rs
+    .map((r) => ({ restaurantId: r.id, restaurantName: r.name, closed: restaurantClosedAt(db, roundId, r.id) !== null, ...poolTotals(db, roundId, r.id) }))
+    .filter((r) => r.orderCount > 0);
+}
+
+/**
+ * Which order a voucher sent "for the restaurant" is stored on (payments always belong to an order):
+ * the sender's own order there if they have one, otherwise the order that is the most short on its own
+ * (oldest first on a tie). Only the restaurant total matters for "đủ", this just keeps the records tidy.
+ */
+export function pickPoolOrder(db: DB, roundId: number, restaurantId: number, userId: number): number {
+  const orders = db
+    .prepare("SELECT id, user_id, total_amount FROM orders WHERE round_id=? AND restaurant_id=? AND status='active' ORDER BY created_at, id")
+    .all(roundId, restaurantId) as { id: number; user_id: number; total_amount: number }[];
+  if (!orders.length) throw notFound("Quán này chưa có ai đặt");
+  const own = orders.find((o) => o.user_id === userId);
+  if (own) return own.id;
+  let best = orders[0];
+  let bestDiff = Infinity;
+  for (const o of orders) {
+    const paid = (db.prepare("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE order_id=?").get(o.id) as { s: number }).s;
+    const d = paid - o.total_amount;
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = o;
+    }
+  }
+  return best.id;
 }
 
 /** Which restaurant (if any) does the name read from the voucher belong to? */
@@ -231,6 +338,17 @@ export function submitPayment(
     return pid;
   })();
   return paymentDto(db, db.prepare("SELECT * FROM payments WHERE id=?").get(id) as PaymentRow);
+}
+
+/** Send a voucher / transfer for a restaurant's pool (own order there, or "nộp hộ" without ordering there). */
+export function submitPoolPayment(
+  db: DB,
+  p: { roundId: number; restaurantId: number; actor: UserRow; input: PaymentInput; image: { mime: string; bytes: Uint8Array } },
+  now: Date,
+) {
+  restaurantPool(db, p.roundId, p.restaurantId); // 404 when the restaurant is not in this round
+  const orderId = pickPoolOrder(db, p.roundId, p.restaurantId, p.actor.id);
+  return submitPayment(db, { orderId, actor: p.actor, input: p.input, image: p.image }, now);
 }
 
 export function deletePayment(db: DB, p: { paymentId: number; actor: UserRow }, now: Date) {
@@ -347,7 +465,20 @@ export function roundVoucherOverview(db: DB, roundId: number, now: Date) {
     ...orderPaymentState(db, o),
   }));
 
+  const pools = new Map(rs.map((r) => [r.id, restaurantPool(db, roundId, r.id)]));
+  /**
+   * Pooled per restaurant: once a restaurant is covered every order there counts as done; otherwise an
+   * order is judged by what its owner sent themselves (vouchers sent "hộ" still help the restaurant total).
+   */
+  const effective = (o: (typeof orderViews)[number]): PayStatus => {
+    const pool = pools.get(o.restaurantId);
+    if (pool && isCovered(pool.status)) return "exact";
+    const sent = pool?.people.find((p) => p.userId === o.userId)?.sent ?? 0;
+    return sent === 0 ? "none" : sent < o.total ? "short" : "exact";
+  };
+
   const restaurants = rs.map((r) => {
+    const pool = pools.get(r.id)!;
     const os = orderViews.filter((o) => o.restaurantId === r.id);
     const pays = os.flatMap((o) => o.payments);
     const count50 = pays.filter((p) => p.type === "voucher" && p.denomination === 50000).reduce((s, p) => s + (p.usesCount ?? 1), 0);
@@ -367,26 +498,39 @@ export function roundVoucherOverview(db: DB, roundId: number, now: Date) {
       closedAt: restaurantClosedAt(db, roundId, r.id),
       orderCount: os.length,
       orderTotal,
+      /** Pool: everything sent for this restaurant vs. its orders. */
+      paidTotal: pool.paid,
+      diff: pool.diff,
+      poolStatus: pool.status,
+      people: pool.people,
       count50,
       count10,
       voucherTotal,
       transferTotal,
       imageCount: pays.filter((p) => p.hasImage).length,
-      notDone: os.filter((o) => o.status === "none" || o.status === "short").length,
+      notDone: os.filter((o) => effective(o) !== "exact").length,
       text: lines.join("\n"),
-      orders: os,
+      orders: os.map((o) => ({ ...o, sent: pool.people.find((p) => p.userId === o.userId)?.sent ?? 0 })),
     };
   });
 
-  // Restaurants whose vouchers were already closed are done – don't remind for them.
-  const pending = orderViews.filter((o) => (o.status === "none" || o.status === "short") && o.closedAt === null);
+  // Restaurants already covered or whose vouchers were closed are done – don't remind for them.
   const restaurantName = (id: number) => rs.find((r) => r.id === id)?.name ?? "";
-  const remindText = pending.length
+  const shortPools = rs.map((r) => pools.get(r.id)!).filter((p) => p.orderCount > 0 && !isCovered(p.status) && p.closedAt === null);
+  const remindText = shortPools.length
     ? [
         `📣 Nhắc gửi voucher – ${displayDate(round.date)} (hạn ${new Date(Date.parse(round.voucher_deadline_at) + 7 * 3600e3).toISOString().slice(11, 16)})`,
-        ...pending.map(
-          (o) => `- ${o.userName} (${restaurantName(o.restaurantId)}): ${o.status === "none" ? `chưa gửi ${formatVnd(o.total)}` : `còn thiếu ${formatVnd(-o.diff)}`}`,
-        ),
+        ...shortPools.flatMap((p) => {
+          const who = orderViews.filter((o) => o.restaurantId === p.restaurantId && effective(o) !== "exact");
+          return [
+            `🍽 ${restaurantName(p.restaurantId)}: còn thiếu ${formatVnd(-p.diff)} (đơn ${formatVnd(p.total)}, đã gửi ${formatVnd(p.paid)})`,
+            ...who.map((o) => {
+              const sent = p.people.find((x) => x.userId === o.userId)?.sent ?? 0;
+              return `- ${o.userName}: ${sent === 0 ? `chưa gửi (đơn ${formatVnd(o.total)})` : `đã gửi ${formatVnd(sent)} / đơn ${formatVnd(o.total)}`}`;
+            }),
+          ];
+        }),
+        "Ai còn voucher có thể nộp hộ cho quán trong app.",
       ].join("\n")
     : "";
 
@@ -396,9 +540,9 @@ export function roundVoucherOverview(db: DB, roundId: number, now: Date) {
     status: roundStatus(round, now),
     counts: {
       orders: orderViews.length,
-      none: orderViews.filter((o) => o.status === "none").length,
-      short: orderViews.filter((o) => o.status === "short").length,
-      done: orderViews.filter((o) => o.status === "exact" || o.status === "over").length,
+      none: orderViews.filter((o) => effective(o) === "none").length,
+      short: orderViews.filter((o) => effective(o) === "short").length,
+      done: orderViews.filter((o) => effective(o) === "exact").length,
       flagged: orderViews.filter((o) => o.flags.length > 0).length,
     },
     remindText,
