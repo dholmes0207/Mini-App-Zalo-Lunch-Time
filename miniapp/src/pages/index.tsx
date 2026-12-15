@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Button, Page, useNavigate, useSnackbar } from "zmp-ui";
 
+import { UpdateBanner } from "@/components/app-version";
 import { useConfirm } from "@/components/confirm";
 import { PayChip } from "@/components/payments";
 import { ZaloProfileCard } from "@/components/zalo-profile";
@@ -9,7 +10,7 @@ import { del, fileUrl, get } from "@/lib/api";
 import { dishList, hhmm, longDate, ordererNames, untilText, vnd, vnToday } from "@/lib/format";
 import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
-import type { Order, Round, Today } from "@/lib/types";
+import type { Order, Orderer, Round, Today } from "@/lib/types";
 
 /** Today's round: status, a timeline open → chốt → khoá with "now" on it, and what's left. */
 function RoundInfo({ round, now }: { round: Round; now: number }) {
@@ -35,7 +36,7 @@ function RoundInfo({ round, now }: { round: Round; now: number }) {
     <Card className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-ink-faint">Đợt hôm nay</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-faint">Cơm trưa hôm nay</p>
           <p className={`mt-0.5 text-lg font-extrabold leading-tight ${live ? "text-brand-600" : "text-ink"}`}>{line}</p>
         </div>
         <StatusBadge status={round.status} />
@@ -80,6 +81,9 @@ function RoundInfo({ round, now }: { round: Round; now: number }) {
 
 function OrderCard({
   order,
+  people,
+  myId,
+  editUntil,
   canEdit,
   showPay,
   onEdit,
@@ -87,21 +91,58 @@ function OrderCard({
   onPay,
 }: {
   order: Order;
+  /** Everyone who ordered at this restaurant today (me included). */
+  people: Orderer[];
+  myId: number | undefined;
+  /** "10:30" while the order can still be changed. */
+  editUntil: string | null;
   canEdit: boolean;
   showPay: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onPay: () => void;
 }) {
+  const others = people.filter((p) => p.userId !== myId);
   return (
     <Card className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 font-bold">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-sm">🧾</span>
-          {order.restaurantName}
-        </span>
-        {order.isLate && <span className="rounded-full bg-[#FFF0C2] px-2 py-0.5 text-xs font-semibold text-[#8A5A00]">Muộn</span>}
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DDF3E4] text-lg font-bold text-[#1F7A45]">✓</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold text-[#1F7A45]">
+            Đã đặt thành công{order.isLate && <span className="ml-1.5 rounded-full bg-[#FFF0C2] px-2 py-0.5 text-[#8A5A00]">Muộn</span>}
+          </p>
+          <p className="truncate text-lg font-extrabold leading-tight">{order.restaurantName}</p>
+          <p className="mt-0.5 text-xs text-ink-soft">
+            {editUntil ? `Sửa hoặc huỷ được đến ${editUntil}` : "Đã khoá đơn, không sửa được nữa"}
+          </p>
+        </div>
       </div>
+      <div className="rounded-2xl bg-cream px-3 py-2.5 text-sm">
+        {others.length === 0 ? (
+          <p className="text-ink-soft">👥 Bạn là người đầu tiên đặt quán này hôm nay</p>
+        ) : (
+          <>
+            <p className="font-semibold">
+              👥 Đặt cùng {others.length} người khác · quán có {people.length} người
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {others.map((p) => (
+                <span key={p.userId} className="flex max-w-full items-center gap-1 rounded-full bg-white py-0.5 pl-0.5 pr-2 text-xs shadow-card">
+                  {p.avatarUrl ? (
+                    <img src={p.avatarUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
+                  ) : (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-50 text-[10px] font-bold text-brand-600">
+                      {p.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="truncate">{p.name}</span>
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      <p className="text-xs font-semibold uppercase tracking-wider text-ink-faint">Món của bạn</p>
       <ul className="space-y-1.5 text-sm">
         {order.items.map((i) => (
           <li key={i.id} className="flex justify-between gap-3">
@@ -196,6 +237,7 @@ export default function HomePage() {
         <p className="mt-1 text-sm text-white/85">{longDate(data?.date ?? vnToday())} · Hôm nay ăn gì?</p>
       </header>
       <div className="relative -mt-14 space-y-4 px-4">
+        <UpdateBanner />
         {!me?.displayName && <ZaloProfileCard dismissible />}
 
         {loading && !data && <Loading />}
@@ -234,6 +276,9 @@ export default function HomePage() {
                   <OrderCard
                     key={o.id}
                     order={o}
+                    people={orderers.get(o.restaurantId)?.people ?? []}
+                    myId={me?.id}
+                    editUntil={canOrder ? (round.status === "late" ? round.times.hardCloseTime : round.times.softCloseTime) : null}
                     canEdit={canOrder}
                     showPay={afterLock}
                     onEdit={() => navigate(`/order/${o.restaurantId}`)}

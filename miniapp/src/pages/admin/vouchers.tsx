@@ -9,6 +9,7 @@ import { Card, ErrorBox, Field, inputCls, Loading, StatusBadge, Stepper, Toggle,
 import { del, fileUrl, get, patch, post } from "@/lib/api";
 import { copyText, FLAG_LABEL, longDate, vnd } from "@/lib/format";
 import type { Payment, VoucherOverview } from "@/lib/types";
+import { isFullAdmin, useSession } from "@/lib/session";
 
 type Filter = "all" | "todo" | "flagged";
 
@@ -142,6 +143,8 @@ export default function VouchersPage() {
   };
 
   const finalized = data?.status === "finalized";
+  // admins limited to some restaurants see only those; closing the whole day is for full admins
+  const fullAdmin = isFullAdmin(useSession().me);
 
   return (
     <Page className="has-header bg-cream pb-10">
@@ -188,10 +191,12 @@ export default function VouchersPage() {
               ) : (
                 <p className="text-center text-sm text-ink-soft">Mọi người đã gửi đủ 🎉</p>
               )}
-              <div className="flex items-center justify-between border-t pt-3">
-                <span className="text-sm">{finalized ? "Đã chốt – ảnh bị khoá" : "Chốt ngày (khoá gửi / xoá ảnh)"}</span>
-                <Toggle checked={finalized} onChange={finalize} />
-              </div>
+              {fullAdmin && (
+                <div className="flex items-center justify-between border-t pt-3">
+                  <span className="text-sm">{finalized ? "Đã chốt – ảnh bị khoá" : "Chốt ngày (khoá gửi / xoá ảnh)"}</span>
+                  <Toggle checked={finalized} onChange={finalize} />
+                </div>
+              )}
               <button className="text-xs text-ink-soft underline" onClick={() => navigate(`/admin/summary/${roundId}`)}>
                 Xem tổng hợp đơn
               </button>

@@ -15,6 +15,10 @@ export type Me = {
   aiOcr: boolean;
   /** Allowed explicitly by an admin (Members toggle). */
   aiOcrGranted: boolean;
+  /** The app owner: the only one who grants admin rights and picks their restaurants. */
+  isOwner: boolean;
+  /** Admin limited to these restaurants; [] = every restaurant. */
+  adminRestaurantIds: number[];
 };
 
 export type MenuItem = {
@@ -36,6 +40,8 @@ export type Restaurant = {
   contact: string | null;
   note: string | null;
   isActive: boolean;
+  /** In the round that opens by itself every weekday. */
+  autoInclude: boolean;
   /** QR to scan for applying a voucher at this restaurant / bank-transfer QR (relative links, use fileUrl()). */
   voucherQrUrl: string | null;
   payQrUrl: string | null;
@@ -69,7 +75,7 @@ export type Round = {
 
 export type OrderItem = { id: number; menuItemId: number | null; name: string; price: number; quantity: number; note: string | null };
 
-export type PaymentFlag = "restaurant_unverified" | "date_mismatch" | "date_unverified";
+export type PaymentFlag = "restaurant_unverified" | "date_mismatch" | "date_unverified" | "code_reused" | "manual_edit";
 export type PayStatus = "none" | "short" | "exact" | "over";
 
 export type Payment = {

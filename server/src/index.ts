@@ -17,7 +17,9 @@ const db = openDb(process.env.DB_PATH ?? "./data/lunch.db");
 const botToken = process.env.ZALO_BOT_TOKEN?.trim();
 const app = createApp({
   db,
-  joinGate: true,
+  joinGate: process.env.JOIN_GATE === "1",
+  autoRound: true,
+  miniApp: { appId: process.env.ZALO_MINI_APP_ID || "3634493167333112453", env: process.env.MINI_APP_ENV === "LIVE" ? "LIVE" : "TESTING" },
   verifyToken: createZaloVerifier({ appSecret }),
   devAuth,
   ocr: process.env.OPENAI_API_KEY?.trim()
@@ -39,7 +41,8 @@ const app = createApp({
       }
     : undefined,
 });
-if (botToken) setInterval(() => void app.botTick().catch((e) => console.error("bot tick failed", (e as Error).message)), 5 * 60e3);
+// opens today's round on time and sends the bot reminders
+setInterval(() => void app.botTick().catch((e) => console.error("bot tick failed", (e as Error).message)), 5 * 60e3);
 
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(`Lunch Time API listening on http://localhost:${info.port}${devAuth ? "  [AUTH_DEV=1 – dev login enabled]" : ""}`);

@@ -2,11 +2,14 @@ import { unzipSync } from "fflate";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { openDb } from "../src/db.js";
+import type { DB } from "../src/db-types.js";
+import { saveOcrRead } from "../src/payments.js";
 
 const DATE = "2026-12-04";
 const at = (hhmm: string, date = DATE) => new Date(`${date}T${hhmm}:00+07:00`);
 let clock = at("08:00");
 let app: ReturnType<typeof createApp>;
+let db: DB;
 
 const H = (u: string) => ({ "X-Dev-User": u, "X-Dev-Name": u });
 async function json(user: string, method: string, path: string, body?: unknown) {
@@ -19,13 +22,16 @@ async function json(user: string, method: string, path: string, body?: unknown) 
 }
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
+/** Every screenshot is different (the server rejects the same image twice). */
+let imgSeq = 0;
+const newImage = () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ++imgSeq & 0xff, imgSeq >> 8, 3, 4, 0xff, 0xd9]);
 let codeSeq = 0;
 const newCode = () => `TCBNVTEST${String(++codeSeq).padStart(3, "0")}`;
 
-async function upload(user: string, orderId: number, fields: Record<string, string | number>) {
+async function upload(user: string, orderId: number, fields: Record<string, string | number>, image = newImage()) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, String(v));
-  fd.append("image", new File([JPEG], "v.jpg", { type: "image/jpeg" }));
+  fd.append("image", new File([image], "v.jpg", { type: "image/jpeg" }));
   const res = await app.request(`/api/orders/${orderId}/payments`, { method: "POST", headers: H(user), body: fd });
   return { status: res.status, data: (await res.json()) as any };
 }
@@ -59,8 +65,9 @@ async function setup() {
 beforeEach(() => {
   clock = at("08:00");
   codeSeq = 0;
+  db = openDb(":memory:");
   app = createApp({
-    db: openDb(":memory:"),
+    db,
     devAuth: true,
     signingSecret: "test-secret",
     now: () => clock,
@@ -73,7 +80,7 @@ beforeEach(() => {
 describe("submitting vouchers", () => {
   it("is only allowed after orders are locked", async () => {
     const s = await setup();
-    clock = at("10:35");
+    clock = at("10:20");
     const r = await upload("u1", s.o1, voucher(50000));
     expect(r.status).toBe(409);
     expect(r.data.error.code).toBe("not_yet");
@@ -107,12 +114,85 @@ describe("submitting vouchers", () => {
     expect(dup.data.error.code).toBe("duplicate_voucher");
   });
 
+  it("accepts another use of a multi-use 10k voucher (same code, different time) and flags it", async () => {
+    const s = await setup();
+    const code = newCode();
+    const first = await upload("u1", s.o1, voucher(10000, { voucherCode: code, ocrUsedAt: "15:56 04/12/2026" }));
+    expect(first.status).toBe(201);
+    expect(first.data.flags).not.toContain("code_reused");
+    // second use of the same voucher a minute later (another screenshot)
+    const second = await upload("u2", s.o2, voucher(10000, { voucherCode: code, ocrUsedAt: "15:57  04/12/2026" }));
+    expect(second.status).toBe(201);
+    expect(second.data.flags).toContain("code_reused");
+    // the same screenshot again (same time, spacing differs) is still a duplicate
+    const again = await upload("u1", s.o1, voucher(10000, { voucherCode: code, ocrUsedAt: "15:57 4/12/2026" }));
+    expect(again.status).toBe(409);
+    expect(again.data.error.message).toContain("dùng lúc");
+    // only the date, no time: we cannot tell the uses apart → ask for it
+    const noTime = await upload("u1", s.o1, voucher(10000, { voucherCode: code, ocrUsedAt: "04/12/2026" }));
+    expect(noTime.status).toBe(409);
+    expect(noTime.data.error.message).toContain("Thời gian sử dụng");
+  });
+
+  it("rejects the same screenshot sent twice, even with edited fields", async () => {
+    const s = await setup();
+    const shot = newImage();
+    expect((await upload("u1", s.o1, voucher(10000, { ocrUsedAt: "15:56 04/12/2026" }), shot)).status).toBe(201);
+    // same image file, the code and time typed differently
+    const again = await upload("u2", s.o2, voucher(10000, { ocrUsedAt: "15:58 04/12/2026" }), shot);
+    expect(again.status).toBe(409);
+    expect(again.data.error.code).toBe("duplicate_image");
+    // transfers too
+    const tr = newImage();
+    expect((await upload("u1", s.o1, { type: "transfer", amount: 20000 }, tr)).status).toBe(201);
+    expect((await upload("u1", s.o1, { type: "transfer", amount: 20000 }, tr)).data.error.code).toBe("duplicate_image");
+  });
+
+  it("only accepts a voucher used on the round's day (no old screenshots, no missing date)", async () => {
+    const s = await setup();
+    const old = await upload("u1", s.o1, voucher(10000, { ocrUsedAt: "15:57 03/12/2026" }));
+    expect(old.status).toBe(409);
+    expect(old.data.error.code).toBe("wrong_used_date");
+    expect(old.data.error.message).toContain("03/12/2026");
+    const none = await upload("u1", s.o1, voucher(10000, { ocrUsedAt: "" }));
+    expect(none.status).toBe(400);
+    expect(none.data.error.code).toBe("no_used_date");
+    expect((await upload("u1", s.o1, voucher(10000, { ocrUsedAt: "11:57 04/12/2026" }))).status).toBe(201);
+  });
+
+  it("checks the sent values against what the AI read on the same image", async () => {
+    const s = await setup();
+    const shot = newImage();
+    // what /api/ocr read on this image (stored by the image's SHA-256)
+    const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", shot)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const code = newCode();
+    saveOcrRead(db, sha, "voucher", { code, denomination: 10000, usesCount: 2, restaurantName: null, usedAt: "14:37 04/12/2026" }, clock);
+
+    const raised = await upload("u1", s.o1, voucher(50000, { voucherCode: code, usesCount: 2, ocrUsedAt: "14:37 04/12/2026" }), shot);
+    expect(raised.status).toBe(409);
+    expect(raised.data.error.code).toBe("denomination_mismatch");
+    expect(raised.data.error.message).toContain("10.000đ");
+    const moreUses = await upload("u1", s.o1, voucher(10000, { voucherCode: code, usesCount: 5, ocrUsedAt: "14:37 04/12/2026" }), shot);
+    expect(moreUses.data.error.code).toBe("uses_mismatch");
+
+    // a code / time typed differently is let through but flagged for the admin
+    const edited = await upload("u1", s.o1, voucher(10000, { voucherCode: newCode(), usesCount: 2, ocrUsedAt: "14:37 04/12/2026" }), shot);
+    expect(edited.status).toBe(201);
+    expect(edited.data.flags).toContain("manual_edit");
+  });
+
+  it("flags values the app reports as changed by hand", async () => {
+    const s = await setup();
+    expect((await upload("u1", s.o1, voucher(10000))).data.flags).not.toContain("manual_edit");
+    expect((await upload("u1", s.o1, voucher(10000, { editedFields: "denomination" }))).data.flags).toContain("manual_edit");
+  });
+
   it("rejects bad denominations", async () => {
     const s = await setup();
     expect((await upload("u1", s.o1, voucher(20000))).status).toBe(400);
   });
 
-  it("blocks a voucher used at another known restaurant, flags unknown names and wrong dates", async () => {
+  it("blocks a voucher used at another known restaurant, flags unknown names", async () => {
     const s = await setup();
     const wrong = await upload("u1", s.o1, voucher(50000, { ocrRestaurantName: "Quán B - Vincom" }));
     expect(wrong.status).toBe(409);
@@ -121,11 +201,8 @@ describe("submitting vouchers", () => {
     const unknown = await upload("u1", s.o1, voucher(10000, { ocrRestaurantName: "Một quán lạ" }));
     expect(unknown.data.flags).toEqual(["restaurant_unverified"]);
 
-    const oldDate = await upload("u1", s.o1, voucher(10000, { ocrUsedAt: "12:00 03/12/2026" }));
-    expect(oldDate.data.flags).toEqual(["date_mismatch"]);
-
-    const noInfo = await upload("u1", s.o1, voucher(10000, { ocrRestaurantName: "", ocrUsedAt: "" }));
-    expect(noInfo.data.flags).toEqual(["restaurant_unverified", "date_unverified"]);
+    const noName = await upload("u1", s.o1, voucher(10000, { ocrRestaurantName: "" }));
+    expect(noName.data.flags).toEqual(["restaurant_unverified"]);
   });
 
   it("lets someone else send a voucher on behalf of the order owner", async () => {
@@ -172,10 +249,10 @@ describe("submitting vouchers", () => {
   });
 });
 
-async function uploadPool(user: string, roundId: number, restaurantId: number, fields: Record<string, string | number>) {
+async function uploadPool(user: string, roundId: number, restaurantId: number, fields: Record<string, string | number>, image = newImage()) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, String(v));
-  fd.append("image", new File([JPEG], "v.jpg", { type: "image/jpeg" }));
+  fd.append("image", new File([image], "v.jpg", { type: "image/jpeg" }));
   const res = await app.request(`/api/rounds/${roundId}/restaurants/${restaurantId}/payments`, { method: "POST", headers: H(user), body: fd });
   return { status: res.status, data: (await res.json()) as any };
 }
@@ -270,7 +347,7 @@ describe("admin: overview, finalize, files", () => {
     const close = (rid: number, closed: boolean, user = "admin") =>
       json(user, "POST", `/api/admin/rounds/${s.roundId}/restaurants/${rid}/close`, { closed });
 
-    clock = at("10:35");
+    clock = at("10:20");
     expect((await close(s.A, true)).status).toBe(409); // not locked yet
     clock = at("11:00");
     expect((await close(s.A, true, "u1")).status).toBe(403);
@@ -302,7 +379,7 @@ describe("admin: overview, finalize, files", () => {
 
   it("serves images only through valid, unexpired signed links", async () => {
     const s = await setup();
-    const r = await upload("u1", s.o1, voucher(50000));
+    const r = await upload("u1", s.o1, voucher(50000), JPEG);
     const url = r.data.imageUrl as string;
     const ok = await app.request(url);
     expect(ok.status).toBe(200);
@@ -348,5 +425,44 @@ describe("admin: overview, finalize, files", () => {
       restaurants: [{ name: "Là Cuốn", menu: [{ name: "Bún Ốc", price: 50000 }] }],
     });
     expect(r.data).toMatchObject({ restaurantsCreated: 1, itemsCreated: 1 });
+  });
+});
+
+describe("migration: voucher_code no longer unique", () => {
+  it("rebuilds an old payments table, keeping payments and images", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const Database = (await import("better-sqlite3")).default;
+    const path = join(mkdtempSync(join(tmpdir(), "lunch-mig-")), "old.db");
+    // an old database: create the current schema, then swap payments for the old UNIQUE definition
+    openDb(path);
+    const raw = new Database(path);
+    raw.pragma("foreign_keys = OFF");
+    const def = (raw.prepare("SELECT sql FROM sqlite_master WHERE name='payments'").get() as { sql: string }).sql;
+    raw.exec("DROP TABLE payment_images; DROP TABLE payments;");
+    raw.exec(def.replace(/voucher_code\s+TEXT,/, "voucher_code TEXT UNIQUE,"));
+    raw.exec(`CREATE TABLE payment_images (payment_id INTEGER PRIMARY KEY REFERENCES payments(id) ON DELETE CASCADE, mime TEXT NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL)`);
+    raw.exec(`INSERT INTO users (id, zalo_id, created_at) VALUES (1,'z1','t')`);
+    raw.exec(`INSERT INTO restaurants (id, name, created_at) VALUES (1,'A','t')`);
+    raw.exec(`INSERT INTO rounds (id, date, open_at, soft_close_at, hard_close_at, voucher_deadline_at, remind_from_at, created_at) VALUES (1,'2026-12-04','a','b','c','d','e','t')`);
+    raw.exec(`INSERT INTO orders (id, round_id, user_id, restaurant_id, total_amount, created_at, updated_at) VALUES (1,1,1,1,10000,'t','t')`);
+    raw.exec(`INSERT INTO payments (id, order_id, submitted_by, type, voucher_code, denomination, uses_count, amount, created_at) VALUES (7,1,1,'voucher','TCBNVOLD01',10000,1,10000,'t')`);
+    raw.exec(`INSERT INTO payment_images (payment_id, mime, data, created_at) VALUES (7,'image/jpeg',x'ffd8ffd9','t')`);
+    expect((raw.prepare("SELECT sql FROM sqlite_master WHERE name='payments'").get() as { sql: string }).sql).toMatch(/TEXT UNIQUE/);
+    raw.close();
+
+    const db = openDb(path); // runs the migration
+    expect((db.prepare("SELECT sql FROM sqlite_master WHERE name='payments'").get() as { sql: string }).sql).not.toMatch(/UNIQUE/);
+    expect((db.prepare("SELECT sql FROM sqlite_master WHERE name='payments'").get() as { sql: string }).sql).toMatch(/image_sha/);
+    expect(db.prepare("SELECT id, voucher_code FROM payments").all()).toEqual([{ id: 7, voucher_code: "TCBNVOLD01" }]);
+    expect(db.prepare("SELECT payment_id FROM payment_images").all()).toEqual([{ payment_id: 7 }]);
+    expect((db.prepare("SELECT sql FROM sqlite_master WHERE name='payment_images'").get() as { sql: string }).sql).toMatch(/REFERENCES "?payments"?\(id\)/);
+    // the same code can now be stored twice
+    db.prepare(`INSERT INTO payments (order_id, submitted_by, type, voucher_code, denomination, uses_count, amount, created_at) VALUES (1,1,'voucher','TCBNVOLD01',10000,1,10000,'t')`).run();
+    // cascade still works: deleting a payment removes its image
+    db.prepare("DELETE FROM payments WHERE id=7").run();
+    expect(db.prepare("SELECT COUNT(*) n FROM payment_images").get()).toEqual({ n: 0 });
+    openDb(path); // idempotent
   });
 });

@@ -76,6 +76,8 @@ export const FLAG_LABEL: Record<PaymentFlag, string> = {
   restaurant_unverified: "Chưa xác định được quán",
   date_mismatch: "Ngày dùng khác ngày đặt",
   date_unverified: "Không đọc được ngày",
+  code_reused: "Mã đã có ở ảnh khác (lượt dùng khác)",
+  manual_edit: "Người gửi đã sửa tay thông tin đọc từ ảnh",
 };
 
 /** Accepts "45000", "45.000", "45k" -> 45000; empty / invalid -> null. */

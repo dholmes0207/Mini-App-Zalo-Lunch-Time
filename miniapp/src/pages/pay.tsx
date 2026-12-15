@@ -4,7 +4,7 @@ import { Button, Header, Page, useNavigate, useParams, useSnackbar } from "zmp-u
 import { useConfirm } from "@/components/confirm";
 import { QrCard } from "@/components/images";
 import { PayChip, PaymentList } from "@/components/payments";
-import { Card, ErrorBox, Field, inputCls, Loading, Stepper, useLoad } from "@/components/ui";
+import { Card, Chevron, ErrorBox, Field, inputCls, Loading, Stepper, useLoad } from "@/components/ui";
 import { del, get, postForm } from "@/lib/api";
 import { compressForUpload, loadImage, pickImagesWithZalo } from "@/lib/image";
 import { readTransfer, readVoucher } from "@/lib/ocr";
@@ -27,6 +27,12 @@ type Draft = {
   usedAt: string;
   amount: string;
   rawText: string;
+  /** What the app read on the image. Those values stay locked unless the sender chooses to fix them by hand. */
+  ocr: { denomination?: number; usesCount?: number; code?: string; usedAt?: string; amount?: string } | null;
+  /** The sender unlocked the read values to correct them (the admin is told). */
+  unlocked: boolean;
+  /** Details shown (the card is a one-line summary otherwise). */
+  open: boolean;
   /** Reading the image (OCR) – fields are filled when done. */
   reading: string | null;
   sending: boolean;
@@ -87,12 +93,43 @@ export function PayOrderRedirect() {
   );
 }
 
-function validate(d: Draft): string | FormData {
+/** "14:37 14/12/2026" → "2026-12-14" (null when there is no date). */
+function usedDate(s: string) {
+  const m = s.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
+}
+const dmy = (iso: string) => iso.split("-").reverse().join("/");
+
+/** Values the sender changed after the app read them (sent so the admin can be told). */
+function editedFields(d: Draft) {
+  const o = d.ocr;
+  if (!o) return [];
+  const out: string[] = [];
+  if (o.denomination !== undefined && o.denomination !== d.denomination) out.push("denomination");
+  if (o.usesCount !== undefined && o.usesCount !== d.usesCount) out.push("usesCount");
+  if (o.code !== undefined && o.code !== d.code.trim().toUpperCase()) out.push("code");
+  if (o.usedAt !== undefined && o.usedAt.replace(/\s+/g, " ") !== d.usedAt.trim().replace(/\s+/g, " ")) out.push("usedAt");
+  if (o.amount !== undefined && o.amount !== d.amount.replace(/[^\d]/g, "")) out.push("amount");
+  return out;
+}
+
+/** Problem that must be fixed before sending (also shown on the card before the sender presses Gửi). */
+function problem(d: Draft, roundDate: string): string | null {
+  if (d.type === "transfer") return Number(d.amount.replace(/[^\d]/g, "")) ? null : "Nhập số tiền đã chuyển khoản";
+  if (!d.denomination) return "Chọn mệnh giá voucher (50k hoặc 10k)";
+  if (!d.code.trim()) return "Nhập mã voucher (dòng TCBNV… dưới mã QR)";
+  const day = usedDate(d.usedAt);
+  if (!day) return `Thiếu ngày sử dụng. Nhập "Thời gian sử dụng" đúng như trên ảnh (ngày ${dmy(roundDate)})`;
+  if (day !== roundDate) return `Voucher dùng ngày ${dmy(day)}, không phải ngày ${dmy(roundDate)} của đợt. Kiểm tra lại ảnh`;
+  return null;
+}
+
+function validate(d: Draft, roundDate: string): string | FormData {
+  const bad = problem(d, roundDate);
+  if (bad) return bad;
   const f = new FormData();
   f.append("type", d.type);
   if (d.type === "voucher") {
-    if (!d.denomination) return "Chọn mệnh giá voucher (50k hoặc 10k)";
-    if (!d.code.trim()) return "Nhập mã voucher (dòng TCBNV… dưới mã QR)";
     f.append("voucherCode", d.code.trim());
     f.append("denomination", String(d.denomination));
     f.append("usesCount", String(d.usesCount));
@@ -100,102 +137,154 @@ function validate(d: Draft): string | FormData {
     f.append("ocrUsedAt", d.usedAt.trim());
     f.append("ocrRawText", d.rawText.slice(0, 2000));
   } else {
-    const amount = Number(d.amount.replace(/[^\d]/g, ""));
-    if (!amount) return "Nhập số tiền đã chuyển khoản";
-    f.append("amount", String(amount));
+    f.append("amount", String(Number(d.amount.replace(/[^\d]/g, ""))));
   }
+  const edited = editedFields(d);
+  if (edited.length) f.append("editedFields", edited.join(","));
   f.append("image", d.upload, "voucher.jpg");
   return f;
 }
 
+const draftValue = (d: Draft) => (d.type === "voucher" ? (d.denomination ?? 0) * d.usesCount : Number(d.amount.replace(/[^\d]/g, "")) || 0);
+
+/**
+ * One picked screenshot: a single line with the value (tap to see / fix the details). Values read from the
+ * image are locked; "Sửa tay" unlocks them and the admin is told which ones were changed.
+ */
 function DraftCard({
   d,
+  roundDate,
   onChange,
   onRemove,
   onSend,
-  index,
-  count,
 }: {
   d: Draft;
+  roundDate: string;
   onChange: (patch: Partial<Draft>) => void;
   onRemove: () => void;
   onSend: () => void;
-  index: number;
-  count: number;
 }) {
-  const locked = !!d.reading || d.sending;
+  const busy = !!d.reading || d.sending;
+  const bad = d.reading ? null : problem(d, roundDate);
+  const issue = d.error ?? bad;
+  // a value the app read stays as read unless the sender unlocks it
+  const lockedRead = (k: keyof NonNullable<Draft["ocr"]>) => busy || (!d.unlocked && d.ocr?.[k] !== undefined);
+  const anyRead = !!d.ocr && Object.keys(d.ocr).length > 0;
+  const edited = editedFields(d);
+
+  const title =
+    d.type === "voucher"
+      ? d.denomination
+        ? `Voucher ${vnd(d.denomination)}${d.usesCount > 1 ? ` × ${d.usesCount} lượt` : ""}`
+        : "Voucher – chưa rõ mệnh giá"
+      : "Chuyển khoản";
+  const sub = d.reading
+    ? d.reading
+    : d.type === "voucher"
+      ? [d.usedAt.trim() && `Dùng ${d.usedAt.trim()}`, d.code.trim()].filter(Boolean).join(" · ") || "Chưa đọc được thông tin"
+      : "Ảnh xác nhận chuyển khoản";
+
   return (
-    <Card className={`space-y-3 ${d.error ? "ring-2 ring-red-300" : ""}`}>
-      <div className="flex gap-3">
-        <img src={d.preview} alt="" className="h-40 w-28 shrink-0 rounded-lg object-cover ring-1 ring-black/10" />
-        <div className="space-y-1 text-sm text-ink-soft">
-          {count > 1 && (
-            <p className="font-semibold text-ink">
-              Ảnh {index + 1}/{count} · {d.type === "voucher" ? "voucher" : "chuyển khoản"}
-            </p>
-          )}
-          {d.reading ? <p>{d.reading}</p> : <p>Kiểm tra lại thông tin bên dưới rồi bấm Gửi.</p>}
-          {d.error && <p className="text-red-600">{d.error}</p>}
-        </div>
-      </div>
+    <Card className={`space-y-3 !p-3 ${issue ? "ring-2 ring-red-300" : ""}`}>
+      <button className="flex w-full items-center gap-3 text-left" onClick={() => onChange({ open: !d.open })}>
+        <img src={d.preview} alt="" className="h-14 w-10 shrink-0 rounded-md object-cover ring-1 ring-black/10" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-bold">{title}</span>
+          <span className={`block truncate text-xs ${issue ? "text-red-600" : "text-ink-soft"}`}>{issue ?? sub}</span>
+        </span>
+        <span className="tabular shrink-0 text-base font-extrabold">{d.reading ? "…" : vnd(draftValue(d))}</span>
+        <Chevron className={`text-ink-faint transition ${d.open ? "rotate-90" : ""}`} />
+      </button>
 
-      {!d.reading &&
-        (d.type === "voucher" ? (
-          <>
-            <Field label="Mệnh giá">
-              <div className="grid grid-cols-2 gap-2">
-                {([50000, 10000] as const).map((v) => (
-                  <button
-                    key={v}
-                    disabled={locked}
-                    onClick={() => onChange({ denomination: v })}
-                    className={`rounded-xl border py-2.5 font-semibold ${d.denomination === v ? "border-brand-500 bg-orange-50 text-brand-500" : "border-gray-300"}`}
-                  >
-                    {vnd(v)}
-                  </button>
-                ))}
+      {d.open && !d.reading && (
+        <div className="space-y-3 border-t border-dashed border-[#EADFD6] pt-3">
+          <img src={d.preview} alt="" className="mx-auto max-h-72 rounded-lg ring-1 ring-black/10" />
+          {d.type === "voucher" ? (
+            <>
+              <Field label="Mệnh giá">
+                <div className="grid grid-cols-2 gap-2">
+                  {([50000, 10000] as const).map((v) => (
+                    <button
+                      key={v}
+                      disabled={lockedRead("denomination")}
+                      onClick={() => onChange({ denomination: v })}
+                      className={`rounded-xl border py-2.5 font-semibold disabled:opacity-60 ${d.denomination === v ? "border-brand-500 bg-orange-50 text-brand-500" : "border-gray-300"}`}
+                    >
+                      {vnd(v)}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-ink">Số lượt sử dụng</span>
+                <div className={lockedRead("usesCount") ? "pointer-events-none opacity-60" : ""}>
+                  <Stepper value={d.usesCount} onChange={(v) => onChange({ usesCount: Math.max(1, v) })} max={20} />
+                </div>
               </div>
+              <Field label="Mã voucher" hint="Dòng TCBNV… dưới mã QR">
+                <input className={`${inputCls} font-mono uppercase`} disabled={lockedRead("code")} value={d.code} onChange={(e) => onChange({ code: e.target.value })} />
+              </Field>
+              <Field label="Quán trên voucher">
+                <input className={inputCls} disabled={busy} value={d.restaurantName} onChange={(e) => onChange({ restaurantName: e.target.value })} />
+              </Field>
+              <Field label="Thời gian sử dụng" hint={`Dạng 14:08 ${dmy(roundDate)}`}>
+                <input className={inputCls} disabled={lockedRead("usedAt")} value={d.usedAt} onChange={(e) => onChange({ usedAt: e.target.value })} />
+              </Field>
+            </>
+          ) : (
+            <Field label="Số tiền đã chuyển khoản">
+              <input
+                className={inputCls}
+                inputMode="numeric"
+                disabled={lockedRead("amount")}
+                value={d.amount}
+                placeholder="vd 20000"
+                onChange={(e) => onChange({ amount: e.target.value })}
+              />
             </Field>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-ink">Số lượt sử dụng</span>
-              <Stepper value={d.usesCount} onChange={(v) => onChange({ usesCount: Math.max(1, v) })} max={20} />
-            </div>
-            <p className="text-right text-sm">
-              Giá trị: <b>{vnd((d.denomination ?? 0) * d.usesCount)}</b>
-            </p>
-            <Field label="Mã voucher" hint="Dòng TCBNV… dưới mã QR">
-              <input className={`${inputCls} font-mono uppercase`} disabled={locked} value={d.code} onChange={(e) => onChange({ code: e.target.value })} />
-            </Field>
-            <Field label="Quán trên voucher">
-              <input className={inputCls} disabled={locked} value={d.restaurantName} onChange={(e) => onChange({ restaurantName: e.target.value })} />
-            </Field>
-            <Field label="Thời gian sử dụng" hint="Dạng 14:08 04/12/2026">
-              <input className={inputCls} disabled={locked} value={d.usedAt} onChange={(e) => onChange({ usedAt: e.target.value })} />
-            </Field>
-          </>
-        ) : (
-          <Field label="Số tiền đã chuyển khoản">
-            <input
-              className={inputCls}
-              inputMode="numeric"
-              disabled={locked}
-              value={d.amount}
-              placeholder="vd 20000"
-              onChange={(e) => onChange({ amount: e.target.value })}
-            />
-          </Field>
-        ))}
-
-      <div className="flex gap-2">
-        <Button variant="secondary" fullWidth onClick={onRemove} disabled={d.sending}>
-          Bỏ ảnh này
-        </Button>
-        <Button fullWidth onClick={onSend} loading={d.sending} disabled={locked}>
-          Gửi
-        </Button>
-      </div>
+          )}
+          {anyRead &&
+            (d.unlocked ? (
+              <p className="rounded-lg bg-[#FFF0C2] px-3 py-2 text-xs text-[#6B4600]">
+                Đang sửa tay{edited.length ? " – admin sẽ thấy ảnh này được sửa" : ""}.{" "}
+                {edited.length > 0 && (
+                  <button className="font-semibold underline" onClick={() => onChange({ ...restoreRead(d), unlocked: false })}>
+                    Trả lại như đã đọc
+                  </button>
+                )}
+              </p>
+            ) : (
+              <p className="text-xs text-ink-soft">
+                Thông tin đọc từ ảnh được khoá.{" "}
+                <button className="font-semibold text-brand-600 underline" disabled={busy} onClick={() => onChange({ unlocked: true })}>
+                  Đọc sai? Sửa tay
+                </button>
+              </p>
+            ))}
+          <div className="flex gap-2">
+            <Button variant="secondary" fullWidth onClick={onRemove} disabled={d.sending}>
+              Bỏ ảnh này
+            </Button>
+            <Button fullWidth onClick={onSend} loading={d.sending} disabled={busy}>
+              Gửi
+            </Button>
+          </div>
+        </div>
+      )}
     </Card>
   );
+}
+
+/** The values as the app read them. */
+function restoreRead(d: Draft): Partial<Draft> {
+  const o = d.ocr ?? {};
+  return {
+    ...(o.denomination !== undefined && { denomination: o.denomination as 50000 | 10000 }),
+    ...(o.usesCount !== undefined && { usesCount: o.usesCount }),
+    ...(o.code !== undefined && { code: o.code }),
+    ...(o.usedAt !== undefined && { usedAt: o.usedAt }),
+    ...(o.amount !== undefined && { amount: o.amount }),
+  };
 }
 
 /**
@@ -271,6 +360,9 @@ export default function PayPage() {
         usedAt: "",
         amount: type === "transfer" && i === 0 ? shortfall : "",
         rawText: "",
+        ocr: null,
+        unlocked: false,
+        open: false,
         reading: "Đang chờ đọc ảnh…",
         sending: false,
         error: null,
@@ -282,14 +374,26 @@ export default function PayPage() {
       try {
         if (type === "voucher") {
           const r = await readVoucher(img, upload, !!me?.aiOcr, progress);
+          const denomination = r.denomination === 50000 || r.denomination === 10000 ? r.denomination : null;
+          const code = r.code?.trim().toUpperCase() || "";
+          const usedAt = r.usedAt?.trim() || "";
           update(key, {
             reading: null,
-            code: r.code ?? "",
-            denomination: r.denomination === 50000 || r.denomination === 10000 ? r.denomination : null,
+            code,
+            denomination,
             usesCount: r.usesCount ?? 1,
             restaurantName: r.restaurantName ?? "",
-            usedAt: r.usedAt ?? "",
+            usedAt,
             rawText: r.rawText,
+            ocr: {
+              ...(denomination && { denomination }),
+              ...(r.usesCount && { usesCount: r.usesCount }),
+              ...(code && { code }),
+              // only a full "HH:mm dd/mm/yyyy" is locked; a date alone still needs the time typed in
+              ...(/\d{1,2}[:.]\d{2}\D+\d{1,2}\/\d{1,2}\/\d{4}/.test(usedAt) && { usedAt }),
+            },
+            // open the details when something is missing or off, so the sender sees what to fix
+            open: !denomination || !code || !usedDate(usedAt) || usedDate(usedAt) !== data?.round.date,
           });
           if (!warned && (r.ocrFailed || !r.denomination)) {
             warned = true;
@@ -297,7 +401,13 @@ export default function PayPage() {
           }
         } else {
           const amount = await readTransfer(img, upload, !!me?.aiOcr, progress);
-          setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, reading: null, amount: amount ? String(amount) : d.amount } : d)));
+          setDrafts((ds) =>
+            ds.map((d) =>
+              d.key === key
+                ? { ...d, reading: null, amount: amount ? String(amount) : d.amount, ocr: amount ? { amount: String(amount) } : {}, open: !amount && !d.amount }
+                : d,
+            ),
+          );
           if (!amount && !warned) {
             warned = true;
             openSnackbar({ text: "Chưa đọc được số tiền – hãy nhập tay", type: "warning", duration: 4000 });
@@ -321,9 +431,9 @@ export default function PayPage() {
   /** Send one draft; returns true when it went through. */
   const sendOne = async (d: Draft): Promise<boolean> => {
     if (!data) return false;
-    const form = validate(d);
+    const form = validate(d, data.round.date);
     if (typeof form === "string") {
-      update(d.key, { error: form });
+      update(d.key, { error: form, open: true });
       return false;
     }
     update(d.key, { sending: true, error: null });
@@ -332,7 +442,7 @@ export default function PayPage() {
       setDrafts((ds) => ds.filter((x) => x.key !== d.key));
       return true;
     } catch (e) {
-      update(d.key, { sending: false, error: (e as Error).message });
+      update(d.key, { sending: false, error: (e as Error).message, open: true });
       return false;
     }
   };
@@ -494,13 +604,18 @@ export default function PayPage() {
               </Card>
             )}
 
-            {drafts.map((d, i) => (
+            {drafts.length > 1 && (
+              <p className="px-1 text-xs text-ink-soft">
+                {drafts.length} ảnh chờ gửi. Chạm vào từng ảnh để xem chi tiết.
+              </p>
+            )}
+            {drafts.map((d) => (
               <DraftCard
                 key={d.key}
                 d={d}
-                index={i}
-                count={drafts.length}
-                onChange={(patch) => update(d.key, { ...patch, error: null })}
+                roundDate={round!.date}
+                // opening / closing the card keeps the last error visible
+                onChange={(patch) => update(d.key, Object.keys(patch).join() === "open" ? patch : { ...patch, error: null })}
                 onRemove={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}
                 onSend={() => send(d)}
               />
@@ -509,9 +624,7 @@ export default function PayPage() {
             {canSubmit && drafts.length > 1 && (
               <div className="sticky bottom-3 z-10">
                 <Button fullWidth onClick={sendAll} loading={sendingAll} disabled={busy || reading}>
-                  {reading ? "Đang đọc ảnh…" : `Gửi tất cả ${drafts.length} ảnh · ${vnd(
-                    drafts.reduce((s, d) => s + (d.type === "voucher" ? (d.denomination ?? 0) * d.usesCount : Number(d.amount.replace(/[^\d]/g, "")) || 0), 0),
-                  )}`}
+                  {reading ? "Đang đọc ảnh…" : `Gửi tất cả ${drafts.length} ảnh · ${vnd(drafts.reduce((s, d) => s + draftValue(d), 0))}`}
                 </Button>
               </div>
             )}

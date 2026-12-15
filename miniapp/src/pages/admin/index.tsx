@@ -2,11 +2,14 @@ import { useState } from "react";
 import { Button, Header, Icon, Page, useNavigate } from "zmp-ui";
 
 import { AnnounceCard } from "@/components/announce";
+import { AppLinkCard } from "@/components/app-version";
+import { AutoRoundCard } from "@/components/auto-round";
 import { BotAdminCard } from "@/components/bot";
 import { Card, Chevron, ErrorBox, inputCls, Loading, SectionTitle, StatusBadge, useLoad } from "@/components/ui";
 import { get } from "@/lib/api";
 import { longDate, vnToday } from "@/lib/format";
-import type { Round } from "@/lib/types";
+import { isFullAdmin, useSession } from "@/lib/session";
+import type { Restaurant, Round } from "@/lib/types";
 
 function LinkRow({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
@@ -28,6 +31,10 @@ export default function AdminHome() {
   const [otherDate, setOtherDate] = useState("");
   const { data: rounds, error, loading, reload } = useLoad(() => get<Round[]>("/api/admin/rounds"));
   const todayRound = rounds?.find((r) => r.date === today);
+  const { me } = useSession();
+  // admins the owner limited to some restaurants: orders, vouchers and menu of those only
+  const full = isFullAdmin(me);
+  const { data: mine } = useLoad(() => (full ? Promise.resolve([] as Restaurant[]) : get<Restaurant[]>("/api/admin/restaurants")), [full]);
 
   return (
     <Page className="has-header bg-cream pb-24">
@@ -35,6 +42,12 @@ export default function AdminHome() {
       <div className="space-y-4 p-4">
         {loading && !rounds && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}
+
+        {!full && mine && (
+          <div className="rounded-xl bg-blue-50 p-3 text-sm text-blue-800">
+            Bạn quản lý đơn & voucher của: <b>{mine.map((r) => r.name).join(", ")}</b>
+          </div>
+        )}
 
         {rounds && (
           <Card className="space-y-3">
@@ -60,21 +73,27 @@ export default function AdminHome() {
                   <Button size="small" fullWidth onClick={() => navigate(`/admin/vouchers/${todayRound.id}`)}>
                     Voucher
                   </Button>
-                  <Button size="small" variant="secondary" fullWidth onClick={() => navigate(`/admin/round/${today}`)}>
-                    Sửa đợt
-                  </Button>
+                  {full && (
+                    <Button size="small" variant="secondary" fullWidth onClick={() => navigate(`/admin/round/${today}`)}>
+                      Sửa đợt
+                    </Button>
+                  )}
                 </div>
               </>
-            ) : (
+            ) : full ? (
               <Button size="small" fullWidth onClick={() => navigate(`/admin/round/${today}`)}>
                 Tạo đợt hôm nay
               </Button>
+            ) : (
+              <p className="text-sm text-ink-soft">Hôm nay chưa có đợt.</p>
             )}
           </Card>
         )}
 
         {todayRound && todayRound.status !== "finalized" && <AnnounceCard round={todayRound} />}
 
+        {full && (
+          <>
         <Card className="space-y-2">
           <p className="text-sm font-medium">Tạo / sửa đợt ngày khác</p>
           <div className="flex gap-2">
@@ -85,12 +104,17 @@ export default function AdminHome() {
           </div>
         </Card>
 
+        <AutoRoundCard onSaved={reload} />
+          </>
+        )}
+
         <div className="space-y-2">
           <LinkRow icon="zi-list-1" label="Quán & thực đơn" onClick={() => navigate("/admin/restaurants")} />
-          <LinkRow icon="zi-group" label="Thành viên" onClick={() => navigate("/admin/users")} />
+          {full && <LinkRow icon="zi-group" label="Thành viên" onClick={() => navigate("/admin/users")} />}
         </div>
 
-        <BotAdminCard />
+        {full && <AppLinkCard />}
+        {full && <BotAdminCard />}
 
         {rounds && rounds.length > 0 && (
           <section className="space-y-2">

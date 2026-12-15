@@ -1,6 +1,6 @@
 /** Cloudflare Durable Object (SQLite storage) implementation of the DB interface. */
 import type { DB } from "./db-types.js";
-import { applySchema } from "./schema.js";
+import { applySchema, migrate } from "./schema.js";
 
 const bind = (params: unknown[]) =>
   params.map((p) => {
@@ -30,5 +30,6 @@ export function doDb(storage: DurableObjectStorage): DB {
     transaction: (fn) => ((...args: never[]) => storage.transactionSync(() => fn(...args))) as never,
   };
   applySchema(db.exec);
+  migrate(db);
   return db;
 }

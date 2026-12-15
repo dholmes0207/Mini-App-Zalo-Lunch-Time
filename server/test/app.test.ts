@@ -76,7 +76,7 @@ describe("auth", () => {
   });
 });
 
-describe("round time window (09:45 / 10:30 / 10:40)", () => {
+describe("round time window (09:45 / 10:15 / 10:30)", () => {
   it("status follows server clock", async () => {
     await seed();
     const status = async () => (await json("u1", "GET", `/api/today?date=${DATE}`)).data.round.status;
@@ -84,9 +84,9 @@ describe("round time window (09:45 / 10:30 / 10:40)", () => {
     expect(await status()).toBe("scheduled");
     clock = at("09:45");
     expect(await status()).toBe("open");
-    clock = at("10:30");
+    clock = at("10:15");
     expect(await status()).toBe("late");
-    clock = at("10:40");
+    clock = at("10:30");
     expect(await status()).toBe("locked");
   });
 
@@ -103,11 +103,11 @@ describe("round time window (09:45 / 10:30 / 10:40)", () => {
     expect(ok.status).toBe(200);
     expect(ok.data.isLate).toBe(false);
 
-    clock = at("10:35");
+    clock = at("10:20");
     const late = await json("u2", "PUT", path, order);
     expect(late.data.isLate).toBe(true);
 
-    clock = at("10:41");
+    clock = at("10:31");
     const locked = await json("u3", "PUT", path, order);
     expect(locked.status).toBe(409);
     expect(locked.data.error.code).toBe("round_locked");
@@ -287,7 +287,9 @@ describe("summary", () => {
     expect(a.text).toContain("2. Lan: ");
     // the restaurant's copy has the same dishes and notes but no names
     expect(a.textForRestaurant).toContain("Tổng: 4 suất – 210.000đ");
-    expect(a.textForRestaurant).toContain("1. Quán A cơm gà x1 (ít cơm)");
+    // the restaurant only gets the totals and the notes to cook by, no per-person list
+    expect(a.textForRestaurant).not.toContain("Chi tiết");
+    expect(a.textForRestaurant).toContain("Ghi chú:\n- Quán A cơm gà x1: ít cơm");
     expect(a.textForRestaurant).not.toContain("Nam");
     expect(a.textForRestaurant).not.toContain("Lan");
     expect(s.data.totalOrders).toBe(2);

@@ -24,15 +24,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     reload();
   }, [reload]);
 
-  // Zalo review rule 6.1: never pop the name/avatar permission on entry. Only refresh it silently when the user
-  // already allowed it earlier; otherwise they allow it from the "Dùng tên & ảnh Zalo" card (useZaloProfile).
+  // Internal app (testers only, not going through Zalo review): use the Zalo name & avatar by default so everyone
+  // can tell who ordered what. Refresh silently when allowed; otherwise ask once on entry (declining blocks nothing,
+  // and the name can still be changed in the app).
   useEffect(() => {
     if (!me || me.pending || import.meta.env.VITE_DEV_USER) return;
-    getSetting()
-      .then(({ authSetting }) => (authSetting?.["scope.userInfo"] ? syncZaloProfile(me, setMe, false) : undefined))
-      .catch(() => {
-        /* old Zalo without getSetting – wait for the user to tap "Cho phép" */
+    const askOnce = () => {
+      if (me.zaloName || readFlag(ASKED_KEY)) return;
+      writeFlag(ASKED_KEY);
+      return syncZaloProfile(me, setMe, true).catch(() => {
+        /* declined – the "Dùng tên & ảnh Zalo" card stays available */
       });
+    };
+    getSetting()
+      .then(({ authSetting }) => (authSetting?.["scope.userInfo"] ? syncZaloProfile(me, setMe, false) : askOnce()))
+      .catch(() => askOnce());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.id, me?.pending]);
 
@@ -40,6 +46,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 }
 
 export const useSession = () => useContext(Ctx);
+
+/** Admin of every restaurant (not limited by the owner to some of them). */
+export const isFullAdmin = (me: Me | null) => me?.role === "admin" && !me.adminRestaurantIds?.length;
+
+const ASKED_KEY = "zaloProfileAsked";
+function readFlag(k: string) {
+  try {
+    return localStorage.getItem(k) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeFlag(k: string) {
+  try {
+    localStorage.setItem(k, "1");
+  } catch {
+    /* private storage – may ask again next time */
+  }
+}
 
 /** Read name + avatar from Zalo (asking for permission when `ask`) and save them if they changed. */
 async function syncZaloProfile(me: Me, setMe: (m: Me) => void, ask: boolean) {

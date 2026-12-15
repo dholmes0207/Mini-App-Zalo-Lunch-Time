@@ -3,8 +3,8 @@ const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export const DEFAULT_TIMES = {
   openTime: "09:45",
-  softCloseTime: "10:30",
-  hardCloseTime: "10:40",
+  softCloseTime: "10:15",
+  hardCloseTime: "10:30",
   remindFromTime: "14:00",
   voucherDeadlineTime: "18:30",
 } as const;
@@ -22,6 +22,11 @@ export function vnToIso(date: string, hhmm: string): string {
 export function isoToVnTime(iso: string): string {
   const d = new Date(new Date(iso).getTime() + VN_OFFSET_MS);
   return d.toISOString().slice(11, 16);
+}
+
+/** Day of week of a "YYYY-MM-DD" date: 0 = Sunday … 6 = Saturday. */
+export function weekday(date: string): number {
+  return new Date(`${date}T12:00:00Z`).getUTCDay();
 }
 
 /** Current VN calendar date "YYYY-MM-DD" */

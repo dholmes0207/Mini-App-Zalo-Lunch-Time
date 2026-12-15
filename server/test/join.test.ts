@@ -78,3 +78,28 @@ describe("join gate (internal app)", () => {
     expect((await call("admin", "POST", "/api/admin/users/ai-ocr", { allowed: true })).data.changed).toBe(0);
   });
 });
+
+describe("no join gate (testers only)", () => {
+  it("lets every new tester in, and lets in those still waiting from when the gate was on", async () => {
+    const db = openDb(":memory:");
+    const make = (joinGate: boolean) =>
+      createApp({
+        db,
+        devAuth: true,
+        joinGate,
+        signingSecret: "test-secret",
+        now: () => new Date("2026-12-08T08:00:00+07:00"),
+        verifyToken: async () => {
+          throw new Error("no tokens");
+        },
+      });
+    app = make(true);
+    await call("admin", "GET", "/api/me");
+    expect((await call("u1", "GET", "/api/me")).data.pending).toBe(true);
+
+    app = make(false);
+    expect((await call("u1", "GET", "/api/me")).data.pending).toBe(false);
+    expect((await call("u1", "GET", "/api/today")).status).toBe(200);
+    expect((await call("u2", "GET", "/api/me")).data).toMatchObject({ role: "user", pending: false });
+  });
+});

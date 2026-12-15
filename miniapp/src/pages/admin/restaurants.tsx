@@ -5,6 +5,7 @@ import { Card, Empty, ErrorBox, inputCls, Loading, useLoad } from "@/components/
 import { get, post } from "@/lib/api";
 import seed from "@/data/menu-seed.json";
 import type { Restaurant } from "@/lib/types";
+import { isFullAdmin, useSession } from "@/lib/session";
 
 export default function RestaurantsPage() {
   const navigate = useNavigate();
@@ -40,10 +41,15 @@ export default function RestaurantsPage() {
     }
   };
 
+  // admins limited to some restaurants only see and edit those
+  const fullAdmin = isFullAdmin(useSession().me);
+
   return (
     <Page className="has-header bg-cream pb-10">
       <Header title="Quán & thực đơn" />
       <div className="space-y-4 p-4">
+        {fullAdmin && (
+          <>
         <Card className="space-y-2">
           <p className="text-sm font-medium">Thêm quán mới</p>
           <div className="flex gap-2">
@@ -62,6 +68,8 @@ export default function RestaurantsPage() {
             Nạp thực đơn đã lưu
           </Button>
         </Card>
+          </>
+        )}
 
         {loading && !data && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}

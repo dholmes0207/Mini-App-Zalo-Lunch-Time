@@ -9,8 +9,8 @@ import type { Restaurant, Round, RoundTimes } from "@/lib/types";
 
 const DEFAULT_TIMES: RoundTimes = {
   openTime: "09:45",
-  softCloseTime: "10:30",
-  hardCloseTime: "10:40",
+  softCloseTime: "10:15",
+  hardCloseTime: "10:30",
   remindFromTime: "14:00",
   voucherDeadlineTime: "18:30",
 };

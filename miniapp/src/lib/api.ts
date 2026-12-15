@@ -1,6 +1,6 @@
 import { getAccessToken, getUserID } from "zmp-sdk";
 
-const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+export const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 /** Local browser testing only: send X-Dev-User instead of a Zalo token (server must run with AUTH_DEV=1). */
 const DEV_USER = import.meta.env.VITE_DEV_USER as string | undefined;
 

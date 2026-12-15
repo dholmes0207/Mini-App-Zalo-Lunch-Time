@@ -2,14 +2,16 @@
 import type { DB } from "./db-types.js";
 import { toBytes } from "./db-types.js";
 import { badRequest, conflict, forbidden, notFound } from "./errors.js";
-import { audit, getRound, userName, type UserRow } from "./service.js";
+import { audit, canManageRestaurant, getRound, userName, type UserRow } from "./service.js";
 import { displayDate, formatVnd, roundStatus } from "./time.js";
 
 export const DENOMINATIONS = [50000, 10000] as const;
 export const IMAGE_RETENTION_DAYS = 3;
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
-export type PaymentFlag = "restaurant_unverified" | "date_mismatch" | "date_unverified";
+/** code_reused: same voucher code as another image but a different usage time (multi-use 10k vouchers). */
+/** manual_edit: a value read from the image was changed by hand before sending (admin should look). */
+export type PaymentFlag = "restaurant_unverified" | "date_mismatch" | "date_unverified" | "code_reused" | "manual_edit";
 export type PayStatus = "none" | "short" | "exact" | "over";
 
 type PaymentRow = {
@@ -39,7 +41,26 @@ export type PaymentInput = {
   ocrRestaurantName?: string | null;
   ocrUsedAt?: string | null;
   ocrRawText?: string | null;
+  /** SHA-256 of the uploaded image bytes (computed by the server) – the same screenshot cannot be sent twice. */
+  imageSha?: string | null;
+  /** Fields the sender changed after the app read the image ("denomination,usedAt"…), as reported by the app. */
+  editedFields?: string | null;
 };
+
+/** Remember what the AI read on an image, to check the payment later sent with the same image. */
+export function saveOcrRead(db: DB, imageSha: string, kind: string, fields: unknown, now: Date) {
+  db.prepare("INSERT OR REPLACE INTO ocr_reads (image_sha, kind, fields, created_at) VALUES (?,?,?,?)").run(imageSha, kind, JSON.stringify(fields), iso(now));
+}
+
+function ocrReadFor(db: DB, imageSha: string | null, kind: string): Record<string, unknown> | null {
+  if (!imageSha) return null;
+  const row = db.prepare("SELECT fields FROM ocr_reads WHERE image_sha=? AND kind=?").get(imageSha, kind) as { fields: string } | undefined;
+  try {
+    return row ? (JSON.parse(row.fields) as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
 
 const iso = (d: Date) => d.toISOString();
 
@@ -63,6 +84,41 @@ export function parseUsedDate(s: string | null | undefined): string | null {
   const m = s?.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (!m) return null;
   return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+}
+
+/** "15:57 11/12/2026" (any spacing) → "2026-12-11 15:57"; null when the time cannot be read. */
+export function usedAtKey(s: string | null | undefined): string | null {
+  const m = s?.match(/(\d{1,2})\s*[:h]\s*(\d{2})\D+(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/);
+  if (!m) return null;
+  return `${m[5]}-${m[4].padStart(2, "0")}-${m[3].padStart(2, "0")} ${m[1].padStart(2, "0")}:${m[2]}`;
+}
+
+/**
+ * A 10k voucher can be used several times: every use gives a new "Áp dụng voucher thành công" screen with
+ * the SAME code but a different usage time. So a code may appear on several images, as long as the usage
+ * times differ. Same code + same time (or a time we cannot compare) = the same screenshot sent twice.
+ * Returns true when the code was already used (another use of the same voucher → flag it for the admin).
+ */
+function checkVoucherReuse(db: DB, code: string, usedAt: string | null, exceptId: number | null): boolean {
+  const same = db
+    .prepare(
+      `SELECT p.id, p.ocr_used_at, u.display_name, u.zalo_name, u.id AS uid FROM payments p JOIN users u ON u.id = p.submitted_by
+       WHERE p.voucher_code=? AND p.id<>?`,
+    )
+    .all(code, exceptId ?? 0) as { id: number; ocr_used_at: string | null; display_name: string | null; zalo_name: string | null; uid: number }[];
+  if (!same.length) return false;
+  const key = usedAtKey(usedAt);
+  const clash = same.find((x) => !key || !usedAtKey(x.ocr_used_at) || usedAtKey(x.ocr_used_at) === key);
+  if (clash) {
+    const who = userName({ display_name: clash.display_name, zalo_name: clash.zalo_name, id: clash.uid });
+    throw conflict(
+      "duplicate_voucher",
+      key && usedAtKey(clash.ocr_used_at) === key
+        ? `Ảnh voucher ${code} (dùng lúc ${usedAt}) đã được ${who} gửi trước đó`
+        : `Mã ${code} đã được ${who} gửi. Nếu đây là một lượt dùng khác của voucher này, hãy nhập đúng "Thời gian sử dụng" trên ảnh`,
+    );
+  }
+  return true;
 }
 
 function getOrder(db: DB, id: number): OrderLite {
@@ -259,13 +315,24 @@ export function submitPayment(
   const order = getOrder(db, p.orderId);
   const round = getRound(db, order.round_id);
   const status = roundStatus(round, now);
-  const isAdmin = p.actor.role === "admin";
+  // an admin limited to some restaurants is a plain member for the others
+  const isAdmin = p.actor.role === "admin" && canManageRestaurant(db, p.actor, order.restaurant_id);
   if (status === "finalized") throw conflict("round_finalized", "Admin đã chốt ngày, không gửi thêm được");
   if (!isAdmin && status !== "locked") throw conflict("not_yet", "Chỉ gửi voucher sau khi đã khoá đơn");
   assertRestaurantOpen(db, order);
 
   if (!/^image\/(jpeg|png|webp)$/.test(p.image.mime)) throw badRequest("bad_image", "Ảnh phải là JPG, PNG hoặc WEBP");
   if (p.image.bytes.byteLength > MAX_IMAGE_BYTES) throw badRequest("image_too_big", "Ảnh quá lớn (tối đa 3MB)");
+
+  const imageSha = p.input.imageSha ?? null;
+  if (imageSha) {
+    const same = db
+      .prepare(
+        `SELECT p.created_at, p.voucher_code, u.display_name, u.zalo_name, u.id FROM payments p JOIN users u ON u.id=p.submitted_by WHERE p.image_sha=?`,
+      )
+      .get(imageSha) as (Pick<UserRow, "display_name" | "zalo_name" | "id"> & { created_at: string; voucher_code: string | null }) | undefined;
+    if (same) throw conflict("duplicate_image", `Ảnh này đã được ${userName(same)} gửi trước đó${same.voucher_code ? ` (mã ${same.voucher_code})` : ""}`);
+  }
 
   const flags: PaymentFlag[] = [];
   let code: string | null = null;
@@ -285,12 +352,34 @@ export function submitPayment(
     if (!Number.isInteger(uses) || uses < 1 || uses > 20) throw badRequest("bad_uses", "Số lượt phải từ 1 đến 20");
     amount = denomination * uses;
 
-    const dup = db
-      .prepare(
-        `SELECT p.created_at, u.display_name, u.zalo_name, u.id FROM payments p JOIN users u ON u.id = p.submitted_by WHERE p.voucher_code=?`,
-      )
-      .get(code) as (Pick<UserRow, "display_name" | "zalo_name" | "id"> & { created_at: string }) | undefined;
-    if (dup) throw conflict("duplicate_voucher", `Voucher ${code} đã được ${userName(dup)} gửi trước đó`);
+    // Only a voucher used on the day of this round counts: no old screenshots, no date left out.
+    const usedDate = parseUsedDate(usedAt);
+    const roundDay = round.date.split("-").reverse().join("/");
+    if (!usedDate) {
+      throw badRequest("no_used_date", `Thiếu ngày sử dụng trên voucher. Nhập "Thời gian sử dụng" đúng như trên ảnh (ngày ${roundDay})`);
+    }
+    if (usedDate !== round.date) {
+      throw conflict(
+        "wrong_used_date",
+        `Voucher này dùng ngày ${usedDate.split("-").reverse().join("/")}, không phải ngày ${roundDay} của đợt. Kiểm tra lại ảnh hoặc "Thời gian sử dụng"`,
+      );
+    }
+
+    // What the AI read on this very image: the value cannot be raised by hand.
+    const read = ocrReadFor(db, imageSha, "voucher");
+    if (read) {
+      const vnd = (n: number) => formatVnd(n);
+      if (typeof read.denomination === "number" && read.denomination !== denomination) {
+        throw conflict("denomination_mismatch", `Ảnh ghi mệnh giá ${vnd(read.denomination)}, không phải ${vnd(denomination)}`);
+      }
+      if (typeof read.usesCount === "number" && read.usesCount !== uses) {
+        throw conflict("uses_mismatch", `Ảnh ghi ${read.usesCount} lượt sử dụng, không phải ${uses} lượt`);
+      }
+      const readKey = usedAtKey(read.usedAt as string | null);
+      if ((typeof read.code === "string" && read.code !== code) || (readKey && readKey !== usedAtKey(usedAt))) flags.push("manual_edit");
+    }
+
+    if (checkVoucherReuse(db, code, usedAt, null)) flags.push("code_reused");
 
     if (ocrName) {
       const matched = matchRestaurant(db, ocrName);
@@ -301,21 +390,21 @@ export function submitPayment(
       if (matched === null) flags.push("restaurant_unverified");
     } else flags.push("restaurant_unverified");
 
-    const d = parseUsedDate(usedAt);
-    if (!d) flags.push("date_unverified");
-    else if (d !== round.date) flags.push("date_mismatch");
   } else {
     amount = Number(p.input.amount);
     if (!Number.isInteger(amount) || amount < 1000 || amount > 2_000_000) throw badRequest("bad_amount", "Số tiền chuyển khoản không hợp lệ");
+    const read = ocrReadFor(db, imageSha, "transfer");
+    if (read && typeof read.amount === "number" && read.amount !== amount) flags.push("manual_edit");
   }
+  if (p.input.editedFields?.trim() && !flags.includes("manual_edit")) flags.push("manual_edit");
 
   const late = Date.parse(round.voucher_deadline_at) < now.getTime() ? 1 : 0;
   const id = db.transaction(() => {
     const info = db
       .prepare(
         `INSERT INTO payments (order_id, submitted_by, type, voucher_code, denomination, uses_count, amount,
-           ocr_restaurant_name, ocr_used_at, ocr_raw_text, flags, is_late, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           ocr_restaurant_name, ocr_used_at, ocr_raw_text, flags, is_late, created_at, image_sha)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         order.id,
@@ -331,6 +420,7 @@ export function submitPayment(
         JSON.stringify(flags),
         late,
         iso(now),
+        imageSha,
       );
     const pid = Number(info.lastInsertRowid);
     db.prepare("INSERT INTO payment_images (payment_id, mime, data, created_at) VALUES (?,?,?,?)").run(pid, p.image.mime, p.image.bytes, iso(now));
@@ -355,7 +445,7 @@ export function deletePayment(db: DB, p: { paymentId: number; actor: UserRow }, 
   const pay = db.prepare("SELECT * FROM payments WHERE id=?").get(p.paymentId) as PaymentRow | undefined;
   if (!pay) throw notFound("Không tìm thấy ảnh");
   const order = getOrder(db, pay.order_id);
-  const isAdmin = p.actor.role === "admin";
+  const isAdmin = p.actor.role === "admin" && canManageRestaurant(db, p.actor, order.restaurant_id);
   if (!isAdmin && pay.submitted_by !== p.actor.id) throw forbidden("Chỉ người gửi hoặc admin mới xoá được");
   if (roundStatus(getRound(db, order.round_id), now) === "finalized") throw conflict("round_finalized", "Admin đã chốt ngày, không xoá được");
   assertRestaurantOpen(db, order);
@@ -380,8 +470,7 @@ export function adminUpdatePayment(
     if (p.voucherCode !== undefined) {
       code = p.voucherCode.toUpperCase().replace(/\s+/g, "");
       if (!/^[A-Z0-9]{6,24}$/.test(code)) throw badRequest("bad_code", "Mã voucher không hợp lệ");
-      const dup = db.prepare("SELECT id FROM payments WHERE voucher_code=? AND id<>?").get(code, id);
-      if (dup) throw conflict("duplicate_voucher", `Mã ${code} đã có ở ảnh khác`);
+      if (code !== pay.voucher_code) checkVoucherReuse(db, code, pay.ocr_used_at, id);
     }
     if (p.denomination !== undefined) {
       if (!DENOMINATIONS.includes(p.denomination as never)) throw badRequest("bad_denomination", "Mệnh giá chỉ có 50.000đ hoặc 10.000đ");
@@ -609,6 +698,7 @@ export function zipEntries(db: DB, roundId: number, restaurantId: number, now: D
 
 /** Delete images older than the retention period (text data is kept). Returns how many were removed. */
 export function cleanupImages(db: DB, now: Date, days = IMAGE_RETENTION_DAYS) {
+  db.prepare("DELETE FROM ocr_reads WHERE created_at < ?").run(new Date(now.getTime() - 7 * 86400e3).toISOString());
   const cutoff = new Date(now.getTime() - days * 86400e3).toISOString();
   const old = db.prepare("SELECT payment_id FROM payment_images WHERE created_at < ?").all(cutoff) as { payment_id: number }[];
   if (!old.length) return 0;

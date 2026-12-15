@@ -3,11 +3,11 @@ import { Avatar, Button, Header, Page, useSnackbar } from "zmp-ui";
 
 import { useConfirm } from "@/components/confirm";
 import { Card, ErrorBox, Loading, Toggle, useLoad } from "@/components/ui";
-import { get, patch, post } from "@/lib/api";
+import { get, patch, post, put } from "@/lib/api";
 import { copyText } from "@/lib/format";
 import { APP_NAME } from "@/lib/legal";
 import { useSession } from "@/lib/session";
-import type { Me } from "@/lib/types";
+import type { Me, Restaurant } from "@/lib/types";
 import { useShareText } from "@/components/share";
 
 /** Team code new people enter on the join screen (the app's login for an internal app). */
@@ -86,6 +86,20 @@ export default function UsersPage() {
   const { openSnackbar } = useSnackbar();
   const [confirm, confirmDialog] = useConfirm();
   const { data, error, loading, reload } = useLoad(() => get<Me[]>("/api/admin/users"));
+  const { data: restaurants } = useLoad(() => get<Restaurant[]>("/api/admin/restaurants"));
+  const [scopeFor, setScopeFor] = useState<number | null>(null);
+  const owner = !!me?.isOwner;
+  const restaurantNames = (ids: number[]) =>
+    ids.length ? ids.map((id) => restaurants?.find((r) => r.id === id)?.name ?? `#${id}`).join(", ") : "Tất cả quán";
+  const saveScope = async (u: Me, ids: number[]) => {
+    try {
+      await put(`/api/admin/users/${u.id}/restaurants`, { restaurantIds: ids });
+      openSnackbar({ text: ids.length ? `${u.name} quản lý: ${restaurantNames(ids)}` : `${u.name} quản lý tất cả quán`, type: "success" });
+      reload();
+    } catch (e) {
+      openSnackbar({ text: (e as Error).message, type: "error" });
+    }
+  };
 
   const members = data?.filter((u) => u.role !== "admin" && u.status === "active" && !u.pending) ?? [];
   const pending = data?.filter((u) => u.pending && u.status === "active").length ?? 0;
@@ -124,9 +138,13 @@ export default function UsersPage() {
       <div className="space-y-4 p-4">
         <div className="rounded-xl bg-blue-50 p-3 text-xs text-blue-800">
           Khi app còn ở bản thử nghiệm, người mới cần được mời làm người dùng thử trong console Zalo Mini App (Quản lý → Phân quyền thành viên).
-          Mở app lần đầu, họ sẽ xuất hiện ở đây và cần nhập mã nhóm (hoặc được bạn duyệt).
+          Mở app lần đầu là họ vào nhóm và xuất hiện ở đây.{" "}
+          {owner
+            ? "Bạn là chủ app: chỉ bạn cấp / gỡ admin và chọn quán cho từng admin (không chọn = quản lý tất cả quán)."
+            : "Chỉ chủ app cấp / gỡ quyền admin."}
         </div>
-        <JoinCodeCard pending={pending} onChanged={reload} />
+        {/* the team code is only needed while people are waiting to join (join gate off = everyone gets in) */}
+        {pending > 0 && <JoinCodeCard pending={pending} onChanged={reload} />}
         {loading && !data && <Loading />}
         {error && <ErrorBox message={error} onRetry={reload} />}
         {data && (
@@ -160,7 +178,7 @@ export default function UsersPage() {
                   <div className="min-w-0 flex-1">
                     <p className={`truncate font-medium ${u.status === "blocked" ? "text-ink-faint line-through" : ""}`}>{u.name}</p>
                     <p className="text-xs text-ink-soft">
-                      {u.role === "admin" ? "Admin" : "Thành viên"}
+                      {u.isOwner ? "Chủ app" : u.role === "admin" ? "Admin" : "Thành viên"}
                       {u.status === "blocked" && " · đã khoá"}
                       {u.pending && <b className="text-amber-700"> · chờ vào nhóm</b>}
                       {u.id === me?.id && " · bạn"}
@@ -170,18 +188,52 @@ export default function UsersPage() {
                         Duyệt vào nhóm
                       </Button>
                     ) : u.role === "admin" ? (
-                      <p className="mt-1 text-xs text-ink-soft">AI: luôn được</p>
+                      <>
+                        {!u.isOwner && (
+                          <p className="mt-1 text-xs">
+                            Quản lý: <b>{restaurantNames(u.adminRestaurantIds)}</b>
+                            {owner && (
+                              <button className="ml-2 font-semibold text-brand-600 underline" onClick={() => setScopeFor(scopeFor === u.id ? null : u.id)}>
+                                {scopeFor === u.id ? "Đóng" : "Chọn quán"}
+                              </button>
+                            )}
+                          </p>
+                        )}
+                        {scopeFor === u.id && restaurants && (
+                          <div className="mt-2 space-y-1.5 rounded-xl bg-cream p-2">
+                            <p className="text-xs text-ink-soft">Bỏ chọn hết = quản lý tất cả quán.</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {restaurants.map((r) => {
+                                const on = u.adminRestaurantIds.includes(r.id);
+                                return (
+                                  <button
+                                    key={r.id}
+                                    onClick={() => saveScope(u, on ? u.adminRestaurantIds.filter((x) => x !== r.id) : [...u.adminRestaurantIds, r.id])}
+                                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-brand-500 bg-brand-50 text-brand-600" : "border-gray-300 bg-white text-ink-soft"}`}
+                                  >
+                                    {on ? "✓ " : ""}
+                                    {r.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div className="mt-1">
                         <Toggle checked={u.aiOcrGranted} onChange={(v) => update(u, { aiOcr: v })} label="Đọc ảnh bằng AI" disabled={u.status === "blocked"} />
                       </div>
                     )}
                   </div>
-                  {u.id !== me?.id && (
+                  {u.id !== me?.id && !u.isOwner && (owner || u.role !== "admin") && (
                     <div className="flex flex-col gap-1">
-                      <Button size="small" variant="secondary" onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" })}>
-                        {u.role === "admin" ? "Gỡ admin" : "Cấp admin"}
-                      </Button>
+                      {/* only the owner grants or removes admin rights */}
+                      {owner && (
+                        <Button size="small" variant="secondary" onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" })}>
+                          {u.role === "admin" ? "Gỡ admin" : "Cấp admin"}
+                        </Button>
+                      )}
                       <Button
                         size="small"
                         variant="tertiary"

@@ -28,8 +28,12 @@ export type AppDeps = {
   ocr?: ocr.OcrConfig;
   /** Internal app: new users must enter the team code (or be approved by an admin) before using anything. */
   joinGate?: boolean;
+  /** Open a round by itself on the configured weekdays (production on; tests opt in). */
+  autoRound?: boolean;
   /** Zalo Bot reminders; omitted = disabled (no ZALO_BOT_TOKEN). */
   bot?: bot.BotConfig;
+  /** The Mini App, for the fixed link /app that always opens its newest version. */
+  miniApp?: { appId: string; env: "TESTING" | "LIVE" };
 };
 
 /** Short app name used in bot messages. */
@@ -65,6 +69,7 @@ const restaurantSchema = z.object({
   contact: z.string().trim().max(200).nullish(),
   note: z.string().trim().max(500).nullish(),
   isActive: z.boolean().optional(),
+  autoInclude: z.boolean().optional(),
 });
 const menuSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -112,7 +117,7 @@ export function createApp(deps: AppDeps) {
   app.get("/api/health", (c) =>
     c.json({
       ok: true,
-      build: "2026-12-13-voucher-pool",
+      build: "2026-12-15-auto-round-scopes",
       time: now().toISOString(),
       lastAuthError,
       // no token or secret here – only whether the bot is connected and how much it sent
@@ -185,6 +190,23 @@ export function createApp(deps: AppDeps) {
     if (!img) throw notFound("Ảnh không tồn tại");
     return c.body(img.bytes as unknown as ArrayBuffer, 200, { "Content-Type": img.mime, "Cache-Control": "public, max-age=604800, immutable" });
   };
+  // ---- fixed link that always opens the newest Mini App version ----
+  // Testing links carry a version number (zalo.me/s/<id>/?env=TESTING&version=N), so every deploy used to need a new
+  // link / shortcut. /app redirects to the newest version the server knows (each build reports its own number).
+  const appLink = () => {
+    const m = deps.miniApp;
+    if (!m) return null;
+    const v = svc.latestAppVersion(db);
+    return m.env === "LIVE" || !v ? `https://zalo.me/s/${m.appId}/` : `https://zalo.me/s/${m.appId}/?env=TESTING&version=${v}`;
+  };
+  app.get("/app", (c) => {
+    const link = appLink();
+    if (!link) throw notFound();
+    c.header("Cache-Control", "no-store");
+    return c.redirect(link, 302);
+  });
+  app.get("/api/app-version", (c) => c.json({ latest: svc.latestAppVersion(db), link: appLink(), env: deps.miniApp?.env ?? null }));
+
   app.get("/files/restaurants/:id/:kind", async (c) => {
     await checkImgLink(c);
     return serveImage(c, images.getRestaurantImage(db, idParam(c, "id"), c.req.param("kind")));
@@ -298,6 +320,13 @@ export function createApp(deps: AppDeps) {
     return { ...p, aiOcr: p.aiOcr && !!deps.ocr };
   };
   app.get("/api/me", (c) => c.json(meDto(c.get("user"))));
+  // Each build reports its version number when opened; the newest one is what /app opens. The owner can also set it.
+  app.post("/api/app-version", async (c) => {
+    const p = await body(c, z.object({ version: z.number().int().min(1).max(100000), force: z.boolean().optional() }));
+    if (p.force && !svc.isOwner(db, c.get("user"))) throw forbidden("Chỉ chủ app đặt lại được số phiên bản");
+    svc.reportAppVersion(db, p.version, now(), !!p.force);
+    return c.json({ latest: svc.latestAppVersion(db), link: appLink(), env: deps.miniApp?.env ?? null });
+  });
   // Wrong-code throttle: 10 tries per user per hour (kept in memory; enough for a small team).
   const joinTries = new Map<number, { n: number; until: number }>();
   app.post("/api/join", async (c) => {
@@ -351,9 +380,10 @@ export function createApp(deps: AppDeps) {
     const t = now();
     const requested = c.req.query("date");
     // Today's round; otherwise any round currently taking orders (e.g. tomorrow's round opened early).
+    // weekdays open by themselves (no admin needed)
     const round = requested
       ? svc.getRoundByDate(db, requested)
-      : (svc.getRoundByDate(db, vnDate(t)) ?? svc.getOpenRound(db, t));
+      : ((deps.autoRound ? svc.ensureAutoRound(db, t) : svc.getRoundByDate(db, vnDate(t))) ?? svc.getOpenRound(db, t));
     const date = round?.date ?? requested ?? vnDate(t);
     if (!round) return c.json({ date, serverTime: t.toISOString(), round: null, restaurants: [], myOrders: [], orderers: { peopleCount: 0, restaurants: [] } });
     const dto = svc.roundDto(db, round, t);
@@ -411,6 +441,9 @@ export function createApp(deps: AppDeps) {
     return c.json(pay.payableOrders(db, idParam(c, "roundId"), rid ? Number(rid) : undefined));
   });
 
+  const sha256Hex = async (bytes: Uint8Array) =>
+    Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+
   const paymentForm = async (c: Context) => {
     const form = await c.req.parseBody();
     const image = form["image"];
@@ -428,8 +461,11 @@ export function createApp(deps: AppDeps) {
       ocrRestaurantName: str("ocrRestaurantName"),
       ocrUsedAt: str("ocrUsedAt"),
       ocrRawText: str("ocrRawText"),
+      editedFields: str("editedFields"),
     };
-    return { input, image: { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) } };
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    input.imageSha = await sha256Hex(bytes);
+    return { input, image: { mime: image.type, bytes } };
   };
 
   app.post("/api/orders/:orderId/payments", async (c) => {
@@ -475,9 +511,10 @@ export function createApp(deps: AppDeps) {
     ocr.takeQuota(db, deps.ocr, vnDate(now()), c.get("user").id);
     const t0 = Date.now();
     try {
-      const fields = await ocr.runOcr(deps.ocr, kind, { mime: image.type, bytes: new Uint8Array(await image.arrayBuffer()) }, (u) =>
-        ocr.addTokens(db, vnDate(now()), u),
-      );
+      const bytes = new Uint8Array(await image.arrayBuffer());
+      const fields = await ocr.runOcr(deps.ocr, kind, { mime: image.type, bytes }, (u) => ocr.addTokens(db, vnDate(now()), u));
+      // the voucher later sent with this image is checked against what was read here
+      if (kind !== "menu") pay.saveOcrRead(db, await sha256Hex(bytes), kind, fields, now());
       return c.json({ kind, fields, ms: Date.now() - t0 });
     } catch (e) {
       ocr.refundQuota(db, vnDate(now()), c.get("user").id);
@@ -501,10 +538,27 @@ export function createApp(deps: AppDeps) {
   // ---- admin ----
   app.use("/api/admin/*", requireAdmin);
 
+  // Admins the owner limited to some restaurants manage orders / vouchers / menu of those only.
+  const scope = (c: Context<Env>) => svc.adminScope(db, c.get("user"));
+  const fullAdminOnly = (c: Context<Env>) => {
+    if (scope(c)) throw forbidden("Việc này chỉ admin quản lý mọi quán làm được");
+  };
+  const ownRestaurant = (c: Context<Env>, restaurantId: number) => {
+    if (!svc.canManageRestaurant(db, c.get("user"), restaurantId)) throw forbidden("Bạn không được phân quản lý quán này");
+  };
+  const restaurantOfMenuItem = (id: number) =>
+    (db.prepare("SELECT restaurant_id FROM menu_items WHERE id=?").get(id) as { restaurant_id: number } | undefined)?.restaurant_id ?? 0;
+  const restaurantOfOrder = (id: number) =>
+    (db.prepare("SELECT restaurant_id FROM orders WHERE id=?").get(id) as { restaurant_id: number } | undefined)?.restaurant_id ?? 0;
+  const inScope = <T extends { restaurantId: number }>(c: Context<Env>, list: T[]) => {
+    const s = scope(c);
+    return s ? list.filter((r) => s.includes(r.restaurantId)) : list;
+  };
+
   app.get("/api/admin/rounds/:id/vouchers", async (c) => {
     const ov = pay.roundVoucherOverview(db, idParam(c, "id"), now());
     const restaurants = await Promise.all(
-      ov.restaurants.map(async (r) => ({
+      inScope(c, ov.restaurants).map(async (r) => ({
         ...r,
         orders: await Promise.all(r.orders.map(async (o) => ({ ...o, payments: await withImages(o.payments) }))),
       })),
@@ -512,20 +566,25 @@ export function createApp(deps: AppDeps) {
     return c.json({ ...ov, restaurants });
   });
   app.post("/api/admin/rounds/:id/finalize", async (c) => {
+    fullAdminOnly(c);
     const p = await body(c, z.object({ finalized: z.boolean() }));
     pay.finalizeRound(db, c.get("user"), idParam(c, "id"), p.finalized, now());
     return c.json({ ok: true });
   });
   app.post("/api/admin/rounds/:id/restaurants/:restaurantId/close", async (c) => {
+    ownRestaurant(c, idParam(c, "restaurantId"));
     const p = await body(c, z.object({ closed: z.boolean() }));
     pay.closeRestaurantVouchers(db, c.get("user"), idParam(c, "id"), idParam(c, "restaurantId"), p.closed, now());
     return c.json({ ok: true });
   });
   app.get("/api/admin/rounds/:id/restaurants/:restaurantId/zip-link", async (c) => {
+    ownRestaurant(c, idParam(c, "restaurantId"));
     const path = `/files/zip/${idParam(c, "id")}/${idParam(c, "restaurantId")}`;
     return c.json({ path: await signLink(path) });
   });
   app.patch("/api/admin/payments/:id", async (c) => {
+    const ofPayment = db.prepare("SELECT order_id FROM payments WHERE id=?").get(idParam(c, "id")) as { order_id: number } | undefined;
+    if (ofPayment) ownRestaurant(c, restaurantOfOrder(ofPayment.order_id));
     const p = await body(
       c,
       z.object({
@@ -539,12 +598,14 @@ export function createApp(deps: AppDeps) {
     return c.json(pay.adminUpdatePayment(db, c.get("user"), idParam(c, "id"), p, now()));
   });
   app.post("/api/admin/import-menu", async (c) => {
+    fullAdminOnly(c);
     const data = await body(c, menuFileSchema);
     return c.json(importMenus(db, data, now()));
   });
 
   app.get("/api/admin/bot", (c) => c.json(bot.adminStatus(db, deps.bot, now())));
   app.post("/api/admin/bot/setup", async (c) => {
+    fullAdminOnly(c);
     if (!deps.bot) throw badRequest("bot_disabled", "Server chưa có ZALO_BOT_TOKEN");
     const { name } = await body(c, z.object({ name: z.string().max(60).nullish() }));
     const url = new URL("/bot/webhook", c.req.url);
@@ -552,20 +613,24 @@ export function createApp(deps: AppDeps) {
     return c.json(await bot.setup(db, deps.bot, c.get("user"), url.toString(), name ?? null, now()));
   });
   app.post("/api/admin/bot/test", async (c) => {
+    fullAdminOnly(c);
     if (!deps.bot) throw badRequest("bot_disabled", "Server chưa có ZALO_BOT_TOKEN");
     return c.json(await bot.sendTest(db, deps.bot, c.get("user"), now(), BOT_APP_NAME));
   });
   app.get("/api/admin/users", (c) => c.json(svc.listUsers(db)));
   app.get("/api/admin/join-code", (c) => c.json({ code: svc.getJoinCode(db) }));
   app.post("/api/admin/join-code", async (c) => {
+    fullAdminOnly(c);
     const p = await body(c, z.object({ code: z.string().max(40).nullable() }));
     return c.json(svc.setJoinCode(db, c.get("user"), p.code, now()));
   });
   app.post("/api/admin/users/ai-ocr", async (c) => {
+    fullAdminOnly(c);
     const p = await body(c, z.object({ allowed: z.boolean() }));
     return c.json(svc.setAiAccessForAll(db, c.get("user"), p.allowed, now()));
   });
   app.patch("/api/admin/users/:id", async (c) => {
+    fullAdminOnly(c);
     const p = await body(
       c,
       z.object({
@@ -578,20 +643,33 @@ export function createApp(deps: AppDeps) {
     return c.json(svc.updateUserAdmin(db, c.get("user"), idParam(c, "id"), p, now()));
   });
 
-  app.get("/api/admin/restaurants", async (c) => c.json(await restaurantsWithUrls(svc.listRestaurants(db))));
+  // owner only: which restaurants an admin manages ([] = all)
+  app.put("/api/admin/users/:id/restaurants", async (c) => {
+    const p = await body(c, z.object({ restaurantIds: z.array(z.number().int()).max(100) }));
+    return c.json(svc.setAdminRestaurants(db, c.get("user"), idParam(c, "id"), p.restaurantIds, now()));
+  });
+
+  app.get("/api/admin/restaurants", async (c) => {
+    const s = scope(c);
+    return c.json(await restaurantsWithUrls(svc.listRestaurants(db, s ? { ids: s } : {})));
+  });
   app.post("/api/admin/restaurants", async (c) => {
+    fullAdminOnly(c);
     const p = await body(c, restaurantSchema);
     return c.json(await withRestaurantUrls(svc.createRestaurant(db, c.get("user"), p, now())), 201);
   });
   app.patch("/api/admin/restaurants/:id", async (c) => {
+    ownRestaurant(c, idParam(c, "id"));
     const p = await body(c, restaurantSchema.partial());
     return c.json(await withRestaurantUrls(svc.updateRestaurant(db, c.get("user"), idParam(c, "id"), p, now())));
   });
   app.post("/api/admin/restaurants/:id/menu-items", async (c) => {
+    ownRestaurant(c, idParam(c, "id"));
     const p = await body(c, menuSchema);
     return c.json(await withDishUrl(svc.createMenuItem(db, c.get("user"), idParam(c, "id"), p, now())), 201);
   });
   app.patch("/api/admin/menu-items/:id", async (c) => {
+    ownRestaurant(c, restaurantOfMenuItem(idParam(c, "id")));
     const p = await body(c, menuSchema.partial());
     return c.json(await withDishUrl(svc.updateMenuItem(db, c.get("user"), idParam(c, "id"), p, now())));
   });
@@ -608,6 +686,7 @@ export function createApp(deps: AppDeps) {
     return k;
   };
   app.post("/api/admin/restaurants/:id/images/:kind", async (c) => {
+    ownRestaurant(c, idParam(c, "id"));
     const id = idParam(c, "id");
     const kind = restaurantImageKind(c);
     images.setRestaurantImage(db, id, kind, await formImage(c), now());
@@ -615,6 +694,7 @@ export function createApp(deps: AppDeps) {
     return c.json(await withRestaurantUrls(svc.listRestaurants(db, { ids: [id] })[0]));
   });
   app.delete("/api/admin/restaurants/:id/images/:kind", async (c) => {
+    ownRestaurant(c, idParam(c, "id"));
     const id = idParam(c, "id");
     const kind = restaurantImageKind(c);
     images.deleteRestaurantImage(db, id, kind);
@@ -622,16 +702,19 @@ export function createApp(deps: AppDeps) {
     return c.json({ ok: true });
   });
   app.post("/api/admin/menu-items/:id/image", async (c) => {
+    ownRestaurant(c, restaurantOfMenuItem(idParam(c, "id")));
     const id = idParam(c, "id");
     images.setMenuItemImage(db, id, await formImage(c), now());
     return c.json({ ok: true });
   });
   app.delete("/api/admin/menu-items/:id/image", (c) => {
+    ownRestaurant(c, restaurantOfMenuItem(idParam(c, "id")));
     images.deleteMenuItemImage(db, idParam(c, "id"));
     return c.json({ ok: true });
   });
   app.post("/api/admin/menu-ocr", async (c) => aiRead(c, "menu", (await c.req.parseBody())["image"]));
   app.post("/api/admin/restaurants/:id/menu-from-photo", async (c) => {
+    ownRestaurant(c, idParam(c, "id"));
     const p = await body(
       c,
       z.object({
@@ -645,12 +728,36 @@ export function createApp(deps: AppDeps) {
     return c.json(svc.saveMenuFromPhoto(db, c.get("user"), idParam(c, "id"), p, now()));
   });
   app.delete("/api/admin/menu-items/:id", (c) => {
+    ownRestaurant(c, restaurantOfMenuItem(idParam(c, "id")));
     svc.deleteMenuItem(db, c.get("user"), idParam(c, "id"), now());
     return c.json({ ok: true });
   });
 
-  app.get("/api/admin/rounds", (c) => c.json(svc.listRounds(db, now())));
+  app.get("/api/admin/rounds", (c) => {
+    if (deps.autoRound) svc.ensureAutoRound(db, now());
+    return c.json(svc.listRounds(db, now()));
+  });
+  const autoRoundSchema = z.object({
+    enabled: z.boolean().optional(),
+    weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+    times: z
+      .object({
+        openTime: hhmm.optional(),
+        softCloseTime: hhmm.optional(),
+        hardCloseTime: hhmm.optional(),
+        remindFromTime: hhmm.optional(),
+        voucherDeadlineTime: hhmm.optional(),
+      })
+      .optional(),
+  });
+  app.get("/api/admin/auto-round", (c) => c.json(svc.getAutoRound(db)));
+  app.put("/api/admin/auto-round", async (c) => {
+    fullAdminOnly(c);
+    const input = await body(c, autoRoundSchema);
+    return c.json(svc.setAutoRound(db, c.get("user"), input as Partial<svc.AutoRound>, now()));
+  });
   app.post("/api/admin/rounds", async (c) => {
+    fullAdminOnly(c);
     const p = await body(
       c,
       z.object({ date: z.string(), restaurantIds: z.array(z.number().int()).min(1), times: timesSchema.optional() }),
@@ -658,6 +765,7 @@ export function createApp(deps: AppDeps) {
     return c.json(svc.createRound(db, c.get("user"), p, now()), 201);
   });
   app.patch("/api/admin/rounds/:id", async (c) => {
+    fullAdminOnly(c);
     const p = await body(
       c,
       z.object({ restaurantIds: z.array(z.number().int()).min(1).optional(), times: timesSchema.optional(), openNow: z.boolean().optional() }),
@@ -665,11 +773,23 @@ export function createApp(deps: AppDeps) {
     return c.json(svc.updateRound(db, c.get("user"), idParam(c, "id"), p, now()));
   });
   app.delete("/api/admin/rounds/:id", (c) => {
+    fullAdminOnly(c);
     svc.deleteRound(db, c.get("user"), idParam(c, "id"), now());
     return c.json({ ok: true });
   });
-  app.get("/api/admin/rounds/:id/summary", (c) => c.json(svc.roundSummary(db, idParam(c, "id"), now())));
+  app.get("/api/admin/rounds/:id/summary", (c) => {
+    const sum = svc.roundSummary(db, idParam(c, "id"), now());
+    if (!scope(c)) return c.json(sum);
+    const restaurants = inScope(c, sum.restaurants);
+    return c.json({
+      ...sum,
+      restaurants,
+      totalOrders: restaurants.reduce((n, r) => n + r.orders.length, 0),
+      totalAmount: restaurants.reduce((n, r) => n + r.totalAmount, 0),
+    });
+  });
   app.post("/api/admin/rounds/:id/restaurants/:restaurantId/sent", async (c) => {
+    ownRestaurant(c, idParam(c, "restaurantId"));
     const p = await body(c, z.object({ sent: z.boolean() }));
     svc.markSent(db, c.get("user"), idParam(c, "id"), idParam(c, "restaurantId"), p.sent, now());
     return c.json({ ok: true });
@@ -677,6 +797,7 @@ export function createApp(deps: AppDeps) {
 
   app.put("/api/admin/rounds/:roundId/orders", async (c) => {
     const p = await body(c, orderSchema.extend({ userId: z.number().int(), restaurantId: z.number().int() }));
+    ownRestaurant(c, p.restaurantId);
     const order = svc.upsertOrder(
       db,
       { roundId: idParam(c, "roundId"), restaurantId: p.restaurantId, userId: p.userId, input: p, actor: c.get("user"), byAdmin: true },
@@ -685,12 +806,17 @@ export function createApp(deps: AppDeps) {
     return c.json(order);
   });
   app.delete("/api/admin/orders/:orderId", (c) => {
+    ownRestaurant(c, restaurantOfOrder(idParam(c, "orderId")));
     svc.cancelOrder(db, { orderId: idParam(c, "orderId"), actor: c.get("user"), byAdmin: true }, now());
     return c.json({ ok: true });
   });
 
   return Object.assign(app, {
     /** Cron tick (Worker scheduled handler → Durable Object): sends due bot reminders. */
-    botTick: async () => (deps.bot ? bot.runTick(db, deps.bot, now(), BOT_APP_NAME) : { due: 0, sent: 0 }),
+    botTick: async () => {
+      // the cron also opens today's round on time, so the "đã mở đặt cơm" reminder goes out without anyone opening the app
+      if (deps.autoRound) svc.ensureAutoRound(db, now());
+      return deps.bot ? bot.runTick(db, deps.bot, now(), BOT_APP_NAME) : { due: 0, sent: 0 };
+    },
   });
 }

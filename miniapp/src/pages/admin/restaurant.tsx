@@ -169,7 +169,7 @@ export default function RestaurantPage() {
     if (data) setForm({ name: data.name, voucherName: data.voucherName ?? "", contact: data.contact ?? "", note: data.note ?? "" });
   }, [data]);
 
-  const saveInfo = async (extra: Partial<{ isActive: boolean }> = {}) => {
+  const saveInfo = async (extra: Partial<{ isActive: boolean; autoInclude: boolean }> = {}) => {
     try {
       await patch(`/api/admin/restaurants/${id}`, {
         name: form.name.trim(),
@@ -211,13 +211,20 @@ export default function RestaurantPage() {
                 <span className="font-medium">Thông tin quán</span>
                 <Toggle checked={data.isActive} onChange={(v) => saveInfo({ isActive: v })} label={data.isActive ? "Đang mở" : "Đang ẩn"} />
               </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-cream px-3 py-2">
+                <span className="text-sm">
+                  <b className="block">Tự có trong đợt hằng ngày</b>
+                  <span className="text-xs text-ink-soft">Đợt tự mở mỗi sáng sẽ có sẵn quán này</span>
+                </span>
+                <Toggle checked={data.autoInclude} disabled={!data.isActive} onChange={(v) => saveInfo({ autoInclude: v })} />
+              </div>
               <Field label="Tên quán">
                 <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </Field>
               <Field label="Tên in trên voucher" hint='Ví dụ "Là cuốn - Vincom Mega Mall Ocean Park" – dùng để tự đối chiếu ảnh voucher.'>
                 <input className={inputCls} value={form.voucherName} onChange={(e) => setForm({ ...form, voucherName: e.target.value })} />
               </Field>
-              <Field label="Liên hệ (SĐT / Zalo)">
+              <Field label="Liên hệ (SĐT Zalo của quán)" hint="Có SĐT thì Tổng hợp đơn có nút gửi nhanh danh sách cho quán qua Zalo.">
                 <input className={inputCls} value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} />
               </Field>
               <Field label="Ghi chú">

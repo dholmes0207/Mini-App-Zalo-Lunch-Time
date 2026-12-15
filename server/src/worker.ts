@@ -14,6 +14,12 @@ export interface Env {
   LUNCH: DurableObjectNamespace<LunchDO>;
   /** Zalo App secret key – set with `wrangler secret put ZALO_APP_SECRET`. */
   ZALO_APP_SECRET: string;
+  /** "1" = new members must enter the team code (off: every tester who opens the app gets in). */
+  JOIN_GATE?: string;
+  /** Mini App ID, for the fixed link /app (redirects to the newest version). */
+  ZALO_MINI_APP_ID?: string;
+  /** "LIVE" once the app is published (then /app opens the live app); default Testing. */
+  MINI_APP_ENV?: string;
   /** Optional: comma-separated Zalo user IDs that are always admin. */
   ADMIN_ZALO_IDS?: string;
   /** Optional: separate secret for signing image/ZIP links. */
@@ -46,7 +52,9 @@ export class LunchDO extends DurableObject<Env> {
       const botToken = env.ZALO_BOT_TOKEN?.trim();
       this.app = createApp({
         db: doDb(ctx.storage),
-        joinGate: true,
+        joinGate: env.JOIN_GATE === "1",
+        autoRound: true,
+        miniApp: env.ZALO_MINI_APP_ID ? { appId: env.ZALO_MINI_APP_ID, env: env.MINI_APP_ENV === "LIVE" ? "LIVE" : "TESTING" } : undefined,
         // trim(): a pasted secret may carry a trailing newline/space
         verifyToken: createZaloVerifier({ appSecret: env.ZALO_APP_SECRET.trim() }),
         signingSecret: env.SIGNING_SECRET || `links:${env.ZALO_APP_SECRET.trim()}`,
@@ -97,7 +105,8 @@ export default {
     return stub.fetch(request);
   },
   async scheduled(_event, env, ctx): Promise<void> {
-    if (!env.ZALO_APP_SECRET || !env.ZALO_BOT_TOKEN) return;
+    // also opens today's round on time (even without the bot)
+    if (!env.ZALO_APP_SECRET) return;
     const stub = env.LUNCH.get(env.LUNCH.idFromName("main"));
     ctx.waitUntil(
       stub.botTick().then(

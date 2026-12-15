@@ -29,6 +29,8 @@ OCR_GLOBAL_DAILY = "500"
 BOT_MONTHLY_LIMIT = "2500"
 # The cron registers PUBLIC_URL/bot/webhook with Zalo as soon as the token is set (no admin step needed).
 PUBLIC_URL = "https://lunch-time.dholmes-leo.workers.dev"
+# Fixed link https://lunch-time.dholmes-leo.workers.dev/app → newest Testing version of this Mini App
+ZALO_MINI_APP_ID = "3634493167333112453"
 
 # Every 5 minutes, 08:00–19:55 Vietnam time (01–12 UTC): send due bot reminders.
 [triggers]

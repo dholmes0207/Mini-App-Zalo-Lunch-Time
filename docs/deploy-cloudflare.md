@@ -108,6 +108,16 @@ Script làm 3 việc:
 
 Cuối output sẽ có **QR** và `Version: N`.
 
+### Link cố định và lối tắt (không phải gửi lại link sau mỗi lần deploy)
+
+Link bản Testing luôn kèm số phiên bản (`zalo.me/s/<id>/?env=TESTING&version=N`). Vì vậy:
+
+- Khi build, đặt `VITE_APP_VERSION` bằng **số phiên bản sắp tạo**: số lớn nhất trong Quản lý phiên bản + 1, ví dụ `VITE_APP_VERSION=26 npx zmp-cli deploy`.
+- Mỗi lần mở app, bản đó báo số của mình lên máy chủ. Máy chủ giữ số lớn nhất.
+- `https://lunch-time.<tên-bạn>.workers.dev/app` luôn chuyển tới bản mới nhất. Chỉ cần gửi link này một lần.
+- Mở bản cũ (qua lối tắt cũ hoặc link cũ) thì app tự mở bản mới, hoặc hiện nút "Mở bản mới".
+- Số bị sai thì chủ app sửa ở Quản lý → "Link mở app cố định".
+
 ## Bước 6. (Chỉ khi cần) Đăng nhập lại zmp-cli
 
 Nếu bước 5 báo lỗi đăng nhập hoặc token:

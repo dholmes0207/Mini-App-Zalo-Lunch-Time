@@ -52,7 +52,8 @@ export function PrivacyPage() {
       </Section>
       <Section title="3. Mục đích sử dụng">
         <ul className="list-disc space-y-1 pl-5">
-          <li>Tổng hợp đơn để gửi quán (tên người đặt, món, số lượng).</li>
+          <li>Tổng hợp đơn để gửi quán (món, số lượng; tên người đặt chỉ khi admin chọn gửi kèm tên).</li>
+          <li>Cho thành viên trong nhóm xem ai đã đặt món gì để tham khảo, và gom voucher theo quán.</li>
           <li>Đối chiếu voucher / chuyển khoản với đơn để admin của nhóm kiểm tra.</li>
           <li>Nhắc những người chưa gửi voucher trong nhóm.</li>
           <li>
@@ -64,8 +65,11 @@ export function PrivacyPage() {
       <Section title="4. Ai được xem thông tin của bạn">
         <ul className="list-disc space-y-1 pl-5">
           <li>Admin của nhóm: xem đơn, ảnh voucher, danh sách thành viên.</li>
-          <li>Quán ăn: nhận danh sách món kèm tên người đặt, và ảnh voucher khi admin gửi.</li>
-          <li>Thành viên khác trong nhóm: thấy tên bạn trong danh sách nhắc gửi voucher do admin chia sẻ.</li>
+          <li>Quán ăn: nhận danh sách món (mặc định không kèm tên người đặt), và ảnh voucher khi admin gửi.</li>
+          <li>
+            Thành viên khác trong nhóm: thấy tên, ảnh đại diện và các món bạn đặt trong ngày (không có giá, ghi chú); ở trang gửi voucher của một
+            quán: tiền đơn của bạn và số bạn đã gửi cho quán đó; tên bạn trong danh sách nhắc gửi voucher.
+          </li>
         </ul>
       </Section>
       <Section title="5. Bên thứ ba xử lý dữ liệu">

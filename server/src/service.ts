@@ -7,7 +7,9 @@ import {
   formatVnd,
   isoToVnTime,
   roundStatus,
+  vnDate,
   vnToIso,
+  weekday,
   type RoundStatus,
   type RoundTimes,
 } from "./time.js";
@@ -30,6 +32,7 @@ type RestaurantRow = {
   contact: string | null;
   note: string | null;
   is_active: number;
+  auto_include: number;
 };
 type MenuItemRow = {
   id: number;
@@ -40,7 +43,7 @@ type MenuItemRow = {
   is_active: number;
   sort_order: number;
 };
-type RoundRow = {
+export type RoundRow = {
   id: number;
   date: string;
   open_at: string;
@@ -98,6 +101,46 @@ export function hasAiAccess(db: DB, u: Pick<UserRow, "id" | "role">) {
 
 export const isPending = (db: DB, userId: number) => !!db.prepare("SELECT 1 FROM pending_members WHERE user_id=?").get(userId);
 
+/** The app owner: set in settings, else the first admin. Only the owner grants admin rights and restaurants. */
+export function ownerId(db: DB): number | null {
+  const set = db.prepare("SELECT value FROM app_settings WHERE key='owner_user_id'").get() as { value: string } | undefined;
+  if (set) return Number(set.value);
+  return (db.prepare("SELECT MIN(id) AS id FROM users WHERE role='admin'").get() as { id: number | null }).id;
+}
+export const isOwner = (db: DB, u: Pick<UserRow, "id" | "role">) => u.role === "admin" && ownerId(db) === u.id;
+
+/** Restaurants an admin manages; null = all of them (no limit set, or the owner). Members: []. */
+export function adminScope(db: DB, u: Pick<UserRow, "id" | "role">): number[] | null {
+  if (u.role !== "admin") return [];
+  if (isOwner(db, u)) return null;
+  const ids = (db.prepare("SELECT restaurant_id FROM admin_restaurants WHERE user_id=? ORDER BY restaurant_id").all(u.id) as { restaurant_id: number }[]).map(
+    (r) => r.restaurant_id,
+  );
+  return ids.length ? ids : null;
+}
+export function canManageRestaurant(db: DB, u: Pick<UserRow, "id" | "role">, restaurantId: number) {
+  const scope = adminScope(db, u);
+  return scope === null || scope.includes(restaurantId);
+}
+
+/** Owner only: limit an admin to some restaurants ([] = every restaurant). */
+export function setAdminRestaurants(db: DB, actor: UserRow, userId: number, restaurantIds: number[], now: Date) {
+  if (!isOwner(db, actor)) throw forbidden("Chỉ chủ app mới phân quyền quán cho admin");
+  const u = db.prepare("SELECT * FROM users WHERE id=?").get(userId) as UserRow | undefined;
+  if (!u) throw notFound("Không tìm thấy thành viên");
+  if (u.role !== "admin") throw badRequest("not_admin", "Cấp quyền admin trước rồi mới chọn quán");
+  const ids = [...new Set(restaurantIds)];
+  db.transaction(() => {
+    db.prepare("DELETE FROM admin_restaurants WHERE user_id=?").run(userId);
+    for (const rid of ids) {
+      if (!db.prepare("SELECT 1 FROM restaurants WHERE id=?").get(rid)) throw notFound("Không tìm thấy quán");
+      db.prepare("INSERT INTO admin_restaurants (user_id, restaurant_id) VALUES (?,?)").run(userId, rid);
+    }
+  })();
+  audit(db, actor.id, "admin.restaurants", "user", userId, { restaurantIds: ids }, now);
+  return publicUser(db, u);
+}
+
 export function publicUser(db: DB, u: UserRow) {
   return {
     /** Signed in with Zalo but not yet in the team (needs the team code or an admin's approval). */
@@ -114,6 +157,10 @@ export function publicUser(db: DB, u: UserRow) {
     aiOcr: hasAiAccess(db, u),
     /** Explicitly allowed by an admin (what the toggle in Members shows for non-admins). */
     aiOcrGranted: !!db.prepare("SELECT 1 FROM ai_ocr_access WHERE user_id=?").get(u.id),
+    /** The app owner (grants admin rights and restaurants). */
+    isOwner: isOwner(db, u),
+    /** Admin limited to these restaurants; [] = every restaurant. */
+    adminRestaurantIds: u.role === "admin" ? (adminScope(db, u) ?? []) : [],
   };
 }
 
@@ -127,6 +174,8 @@ export function upsertUser(
   const existing = db.prepare("SELECT * FROM users WHERE zalo_id = ?").get(zaloId) as UserRow | undefined;
   const forcedAdmin = opts.adminZaloIds?.includes(zaloId) ?? false;
   if (existing) {
+    // no join gate (internal testers only): anyone still waiting from before gets in
+    if (!opts.joinGate) db.prepare("DELETE FROM pending_members WHERE user_id=?").run(existing.id);
     if (forcedAdmin && existing.role !== "admin") {
       db.prepare("UPDATE users SET role='admin' WHERE id=?").run(existing.id);
       existing.role = "admin";
@@ -171,6 +220,13 @@ export function updateUserAdmin(
   if (u.id === actor.id && (p.role === "user" || p.status === "blocked")) {
     throw badRequest("self_demote", "Bạn không thể tự gỡ quyền admin hoặc tự khoá chính mình");
   }
+  // admin rights are the owner's call; nobody can touch the owner
+  const roleChange = p.role !== undefined && p.role !== u.role;
+  if ((roleChange || (u.role === "admin" && p.status !== undefined)) && !isOwner(db, actor)) {
+    throw forbidden("Chỉ chủ app mới cấp / gỡ quyền admin hoặc khoá admin");
+  }
+  if (isOwner(db, u) && u.id !== actor.id && (p.role !== undefined || p.status !== undefined)) throw forbidden("Không đổi được quyền của chủ app");
+  if (p.role === "user") db.prepare("DELETE FROM admin_restaurants WHERE user_id=?").run(userId);
   db.prepare("UPDATE users SET role=?, status=? WHERE id=?").run(p.role ?? u.role, p.status ?? u.status, userId);
   if (p.aiOcr === true) db.prepare("INSERT OR IGNORE INTO ai_ocr_access (user_id, granted_by, granted_at) VALUES (?,?,?)").run(userId, actor.id, iso(now));
   if (p.aiOcr === false) db.prepare("DELETE FROM ai_ocr_access WHERE user_id=?").run(userId);
@@ -190,6 +246,19 @@ export function setAiAccessForAll(db: DB, actor: UserRow, allowed: boolean, now:
   }
   audit(db, actor.id, allowed ? "ai_ocr.grant_all" : "ai_ocr.revoke_all", "user", null, { changed }, now);
   return { changed };
+}
+
+// ---------- newest Mini App version (for the fixed /app link) ----------
+export function latestAppVersion(db: DB): number | null {
+  const row = db.prepare("SELECT value FROM app_settings WHERE key='app_version'").get() as { value: string } | undefined;
+  return row ? Number(row.value) : null;
+}
+/** Keep the highest version reported (an old shortcut must not pull the link back); `force` sets it as is. */
+export function reportAppVersion(db: DB, version: number, now: Date, force = false) {
+  const cur = latestAppVersion(db);
+  if (!force && cur !== null && version <= cur) return;
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('app_version', ?)").run(String(version));
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('app_version_at', ?)").run(iso(now));
 }
 
 // ---------- join code ----------
@@ -249,6 +318,8 @@ function restaurantDto(r: RestaurantRow, menu: MenuItemRow[], stamps: Stamps) {
     contact: r.contact,
     note: r.note,
     isActive: !!r.is_active,
+    /** Put in the round that opens by itself every weekday. */
+    autoInclude: !!r.auto_include,
     voucherQrAt: stamps.restaurant.get(`${r.id}:voucher_qr`) ?? null,
     payQrAt: stamps.restaurant.get(`${r.id}:pay_qr`) ?? null,
     menu: menu.map((m) => menuDto(m, stamps)),
@@ -272,12 +343,19 @@ export function listRestaurants(db: DB, opts: { activeOnly?: boolean; ids?: numb
   );
 }
 
-export type RestaurantInput = { name?: string; voucherName?: string | null; contact?: string | null; note?: string | null; isActive?: boolean };
+export type RestaurantInput = {
+  name?: string;
+  voucherName?: string | null;
+  contact?: string | null;
+  note?: string | null;
+  isActive?: boolean;
+  autoInclude?: boolean;
+};
 
 export function createRestaurant(db: DB, actor: UserRow, p: RestaurantInput & { name: string }, now: Date) {
   const info = db
-    .prepare("INSERT INTO restaurants (name, voucher_name, contact, note, is_active, created_at) VALUES (?,?,?,?,?,?)")
-    .run(p.name.trim(), p.voucherName ?? null, p.contact ?? null, p.note ?? null, p.isActive === false ? 0 : 1, iso(now));
+    .prepare("INSERT INTO restaurants (name, voucher_name, contact, note, is_active, auto_include, created_at) VALUES (?,?,?,?,?,?,?)")
+    .run(p.name.trim(), p.voucherName ?? null, p.contact ?? null, p.note ?? null, p.isActive === false ? 0 : 1, p.autoInclude === false ? 0 : 1, iso(now));
   audit(db, actor.id, "restaurant.create", "restaurant", Number(info.lastInsertRowid), p, now);
   return listRestaurants(db, { ids: [Number(info.lastInsertRowid)] })[0];
 }
@@ -285,12 +363,13 @@ export function createRestaurant(db: DB, actor: UserRow, p: RestaurantInput & { 
 export function updateRestaurant(db: DB, actor: UserRow, id: number, p: RestaurantInput, now: Date) {
   const r = db.prepare("SELECT * FROM restaurants WHERE id=?").get(id) as RestaurantRow | undefined;
   if (!r) throw notFound("Không tìm thấy quán");
-  db.prepare("UPDATE restaurants SET name=?, voucher_name=?, contact=?, note=?, is_active=? WHERE id=?").run(
+  db.prepare("UPDATE restaurants SET name=?, voucher_name=?, contact=?, note=?, is_active=?, auto_include=? WHERE id=?").run(
     p.name?.trim() ?? r.name,
     p.voucherName !== undefined ? p.voucherName : r.voucher_name,
     p.contact !== undefined ? p.contact : r.contact,
     p.note !== undefined ? p.note : r.note,
     p.isActive === undefined ? r.is_active : p.isActive ? 1 : 0,
+    p.autoInclude === undefined ? r.auto_include : p.autoInclude ? 1 : 0,
     id,
   );
   audit(db, actor.id, "restaurant.update", "restaurant", id, p, now);
@@ -528,8 +607,85 @@ export function updateRound(
   })();
 }
 
+// ---------- round opened automatically every weekday ----------
+export type AutoRound = {
+  enabled: boolean;
+  /** 1 = Monday … 5 = Friday (0 = Sunday, 6 = Saturday). */
+  weekdays: number[];
+  times: RoundTimes;
+};
+const AUTO_ROUND_DEFAULT: AutoRound = { enabled: true, weekdays: [1, 2, 3, 4, 5], times: { ...DEFAULT_TIMES } };
+
+export function getAutoRound(db: DB): AutoRound {
+  const row = db.prepare("SELECT value FROM app_settings WHERE key='auto_round'").get() as { value: string } | undefined;
+  if (!row) return AUTO_ROUND_DEFAULT;
+  try {
+    const v = JSON.parse(row.value) as Partial<AutoRound>;
+    return { ...AUTO_ROUND_DEFAULT, ...v, times: { ...AUTO_ROUND_DEFAULT.times, ...v.times } };
+  } catch {
+    return AUTO_ROUND_DEFAULT;
+  }
+}
+
+export function setAutoRound(db: DB, actor: UserRow, p: Partial<AutoRound>, now: Date) {
+  const cur = getAutoRound(db);
+  const next: AutoRound = {
+    enabled: p.enabled ?? cur.enabled,
+    weekdays: p.weekdays ? [...new Set(p.weekdays)].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort() : cur.weekdays,
+    times: { ...cur.times, ...p.times },
+  };
+  validateTimes(next.times);
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auto_round', ?)").run(JSON.stringify(next));
+  audit(db, actor.id, "auto_round.update", "settings", null, next, now);
+  return next;
+}
+
+/**
+ * Open today's round by itself on the chosen weekdays (no admin needed): default times, every active restaurant
+ * marked "tự có trong đợt". Does nothing when today already has a round or an admin deleted today's round.
+ * Admins still change today's restaurants / times as usual.
+ */
+export function ensureAutoRound(db: DB, now: Date): RoundRow | null {
+  const date = vnDate(now);
+  const existing = getRoundByDate(db, date);
+  if (existing) return existing;
+  const cfg = getAutoRound(db);
+  if (!cfg.enabled || !cfg.weekdays.includes(weekday(date))) return null;
+  if (db.prepare("SELECT 1 FROM app_settings WHERE key=?").get(`auto_round_skip:${date}`)) return null;
+  // too late today (e.g. the app first opened in the evening): no point opening an already locked round
+  if (now.getTime() >= Date.parse(vnToIso(date, cfg.times.hardCloseTime))) return null;
+  const ids = (db.prepare("SELECT id FROM restaurants WHERE is_active=1 AND auto_include=1 ORDER BY name").all() as { id: number }[]).map((r) => r.id);
+  if (!ids.length) return null;
+  const t = cfg.times;
+  const id = db.transaction(() => {
+    const info = db
+      .prepare(
+        `INSERT INTO rounds (date, open_at, soft_close_at, hard_close_at, remind_from_at, voucher_deadline_at, created_by, created_at)
+         VALUES (?,?,?,?,?,?,NULL,?)`,
+      )
+      .run(
+        date,
+        vnToIso(date, t.openTime),
+        vnToIso(date, t.softCloseTime),
+        vnToIso(date, t.hardCloseTime),
+        vnToIso(date, t.remindFromTime),
+        vnToIso(date, t.voucherDeadlineTime),
+        iso(now),
+      );
+    const rid = Number(info.lastInsertRowid);
+    setRoundRestaurants(db, rid, ids);
+    audit(db, null, "round.auto_create", "round", rid, { date, restaurantIds: ids }, now);
+    return rid;
+  })();
+  return getRound(db, id);
+}
+
 export function deleteRound(db: DB, actor: UserRow, id: number, now: Date) {
-  getRound(db, id);
+  const round = getRound(db, id);
+  // a day off: do not open it again by itself
+  if (round.date >= vnDate(now)) {
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, '1')").run(`auto_round_skip:${round.date}`);
+  }
   if (db.prepare("SELECT 1 FROM orders WHERE round_id=? LIMIT 1").get(id)) {
     throw conflict("round_has_orders", "Đợt đã có đơn, không xoá được");
   }
@@ -770,10 +926,21 @@ function restaurantText(
   const lines = [`🍱 ${s.restaurantName} – ${displayDate(date)}`];
   if (!s.orders.length) return lines.concat("(Chưa có đơn)").join("\n");
   for (const d of s.dishes) lines.push(`${d.name} x${d.quantity}`);
-  lines.push(`Tổng: ${s.totalPortions} suất – ${formatVnd(s.totalAmount)}`, "", "Chi tiết:");
-  s.orders.forEach((o, i) => {
-    const items = o.items.map((it) => `${it.name} x${it.quantity}${it.note ? ` (${it.note})` : ""}`).join("; ");
-    lines.push(`${i + 1}. ${withNames ? `${o.userName}: ` : ""}${items}${o.note ? ` – ${o.note}` : ""}`);
-  });
+  lines.push(`Tổng: ${s.totalPortions} suất – ${formatVnd(s.totalAmount)}`);
+  if (withNames) {
+    // the team group sees who ordered what
+    lines.push("", "Chi tiết:");
+    s.orders.forEach((o, i) => {
+      const items = o.items.map((it) => `${it.name} x${it.quantity}${it.note ? ` (${it.note})` : ""}`).join("; ");
+      lines.push(`${i + 1}. ${o.userName}: ${items}${o.note ? ` – ${o.note}` : ""}`);
+    });
+  } else {
+    // the restaurant only needs the totals, plus the notes it has to cook by
+    const notes = s.orders.flatMap((o) => [
+      ...o.items.filter((it) => it.note).map((it) => `${it.name} x${it.quantity}: ${it.note}`),
+      ...(o.note ? [o.note] : []),
+    ]);
+    if (notes.length) lines.push("", "Ghi chú:", ...notes.map((n) => `- ${n}`));
+  }
   return lines.join("\n");
 }

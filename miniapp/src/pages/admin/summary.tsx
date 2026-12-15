@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Header, Page, useNavigate, useParams, useSnackbar } from "zmp-ui";
 
-import { useShareText } from "@/components/share";
+import { useSendToPhone, useShareText, zaloPhone } from "@/components/share";
 import { Card, Empty, ErrorBox, Loading, StatusBadge, Toggle, useLoad } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { copyText, longDate, vnd } from "@/lib/format";
@@ -21,6 +21,8 @@ function RestaurantBlock({
   const navigate = useNavigate();
   const { openSnackbar } = useSnackbar();
   const share = useShareText();
+  const sendToPhone = useSendToPhone();
+  const phone = zaloPhone(s.contact);
   const [open, setOpen] = useState(false);
   // two ways to share: the team group sees names, the restaurant only gets dishes and notes
   const [mode, setMode] = useState<"restaurant" | "group">("restaurant");
@@ -59,12 +61,23 @@ function RestaurantBlock({
         </>
       )}
 
+      {s.orders.length > 0 &&
+        (phone ? (
+          <Button fullWidth onClick={() => sendToPhone(phone, s.textForRestaurant)}>
+            Gửi nhanh cho quán qua Zalo
+          </Button>
+        ) : (
+          <p className="rounded-lg bg-cream px-3 py-2 text-xs text-ink-soft">
+            Lưu SĐT Zalo của quán (Quản lý → quán → Liên hệ) để có nút gửi nhanh, khỏi chọn nhầm người nhận.
+          </p>
+        ))}
+
       {s.orders.length > 0 && (
         <div className="grid grid-cols-2 gap-2 rounded-xl bg-gray-100 p-1 text-sm">
           {(
             [
-              ["restaurant", "Gửi quán (ẩn tên)"],
-              ["group", "Vào nhóm (có tên)"],
+              ["restaurant", "Cho quán (gọn)"],
+              ["group", "Vào nhóm (chi tiết)"],
             ] as const
           ).map(([k, label]) => (
             <button key={k} onClick={() => setMode(k)} className={`rounded-lg py-2 font-medium ${mode === k ? "bg-white shadow" : "text-ink-soft"}`}>

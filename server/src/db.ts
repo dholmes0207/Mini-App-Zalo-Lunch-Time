@@ -3,7 +3,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DB } from "./db-types.js";
-import { applySchema } from "./schema.js";
+import { applySchema, migrate } from "./schema.js";
 
 export type { DB } from "./db-types.js";
 
@@ -16,7 +16,7 @@ export function openDb(path: string): DB {
   raw.pragma("journal_mode = WAL");
   raw.pragma("foreign_keys = ON");
   applySchema((sql) => raw.exec(sql));
-  return {
+  const db: DB = {
     prepare(sql) {
       const s = raw.prepare(sql);
       return {
@@ -28,4 +28,6 @@ export function openDb(path: string): DB {
     exec: (sql) => void raw.exec(sql),
     transaction: (fn) => raw.transaction(fn as never) as never,
   };
+  migrate(db);
+  return db;
 }
